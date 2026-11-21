@@ -80,3 +80,19 @@ test('run: accanto al .fit scrive il .json col titolo, e fa commit di entrambi',
   const side = path.join(repo, 'fit', 'inbox', '20261117-062410-ciclomulino-z2-40.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(side, 'utf8')), { title: "Ciclomulino z2 40'" });
 });
+
+test('CLI: se il piano dell\'app non ha la seduta, il titolo viene dal piano del coach (plan/plan.json nel repo), con git vero', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, stdio: 'pipe' });
+  const root = tmp(), bare = path.join(root, 'origin.git'), repo = path.join(root, 'repo'), src = path.join(root, 'fit'), app = path.join(root, 'app');
+  fs.mkdirSync(bare); g(bare, 'init', '-q', '--bare', '-b', 'main'); g(root, 'clone', '-q', bare, repo);
+  fs.mkdirSync(path.join(repo, 'plan')); fs.writeFileSync(path.join(repo, 'plan', 'plan.json'), JSON.stringify([{ data: '2026-11-20', tipo: 'bici', titolo: "Ciclomulino Z2 30'" }]));
+  g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'piano'); g(repo, 'push', '-q', '-u', 'origin', 'main');
+  fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'piano-app.json'), JSON.stringify({ sessions: [] }));   // piano dell'app SENZA la seduta passata
+  put(src, '20261120-171519-ciclomulino-z2-30.fit', fitBytes());
+  const out = execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'tools', 'fit-al-coach.mjs'), '--src', src, '--plan', path.join(app, 'piano-app.json'), '--history', path.join(app, 'storico.json'), '--repo', repo, '--state-dir', path.join(root, 'state')], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  assert.match(out, /spediti|spedit/i);
+  const side = path.join(repo, 'fit', 'inbox', '20261120-171519-ciclomulino-z2-30.json');
+  assert.equal(JSON.parse(fs.readFileSync(side, 'utf8')).title, "Ciclomulino Z2 30'");
+  fs.rmSync(root, { recursive: true, force: true });
+});

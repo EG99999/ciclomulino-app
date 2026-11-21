@@ -110,7 +110,7 @@ function cli(argv) {
   const since = typeof a.since === 'string' ? Date.parse(a.since + 'T00:00:00') : 0; if (Number.isNaN(since)) { console.error('--since vuole una data AAAA-MM-GG'); return 2; }
   const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   const base = path.dirname(a.src), plan = readJson(typeof a.plan === 'string' ? a.plan : path.join(base, 'piano-app.json')), history = readJson(typeof a.history === 'string' ? a.history : path.join(base, 'storico.json'));
-  const r = run({ src: a.src, repo: a.repo, state, dryRun: !!a['dry-run'], minAgeSec: a['min-age'] ? +a['min-age'] : 120, since, titleOf: n => titleFor(n, { plan, history }), log });
+  const r = run({ src: a.src, repo: a.repo, state, dryRun: !!a['dry-run'], minAgeSec: a['min-age'] ? +a['min-age'] : 120, since, titleOf: n => titleFor(n, { plan, history }) || titleFor(n, { plan: readJson(path.join(a.repo, 'plan', 'plan.json')) }), log });   // se il piano dell'app non ha più la seduta, vale il piano del coach (letto dopo il pull)
   if (!a['dry-run']) fs.writeFileSync(stateFile, JSON.stringify(state, null, 1));
   return r.esito === 'errore' ? 1 : 0;
 }
