@@ -172,7 +172,7 @@ function keepPassing(a, boxes, L, vPass, ctx) {
   }
   if (dFirst > a.hl + first.hl - 0.5 && !passClear(a, chain, a.xp, boxes, L, vPass, true)) return stop();
   if (a.pt > 60 * 60 && dFirst > a.hl + first.hl) return stop();                     // troppo a lungo: si rinuncia, ma mai accanto a ciò che si sta superando
-  if (a.pt > 60 && dFirst > a.hl + first.hl - 0.5 && along(a, first) > vPass - 0.1) return stop();     // chi è davanti va forte quanto me (o di più) e non l'ho ancora affiancato: torno in fila dietro (in scia) invece di restare largo
+  if (a.pt > 60 && dFirst > a.hl + first.hl - 0.5 && along(a, first) > vPass + 0.05) return stop();    // chi è davanti va più forte di me e non l'ho ancora affiancato: torno in fila dietro (in scia) invece di restare largo
   // sulla riga di sorpasso c'è un altro ostacolo lento o fermo (es. il cantiere dopo la bici che sto superando): si supera anche quello, più largo
   const lp = leaderOf(a, boxes, L, a.xp, 40, chain);
   if (lp && lp.b.dir !== -a.dir && lp.vL < vPass - 0.4) {
@@ -268,7 +268,8 @@ export function riderStep(R, T, dt, auto = true) {
     draft = Math.max(draft, 0.3 * clamp((8 - gap) / 7, 0, 1));
   }
   if (!auto) { R.st = 'line'; R.chain = null; R.stuck = 0; return { xT: null, capV: Infinity, draft, lead: null }; }
-  const home = ctx.home(R), vPass = Math.max(R.v, R.vSolo || 0), free = Object.assign(Object.create(ctx), { noPass: () => false });
+  R.vSm = R.vSm == null || !(R.vSolo > 0) ? (R.vSolo || 0) : R.vSm + (R.vSolo - R.vSm) * Math.min(1, dt / 3);      // velocità da solo mediata su ~3 s: la potenza di un trainer vero balla, e i sorpassi non devono andare avanti e indietro
+  const home = ctx.home(R), vPass = Math.max(R.v, R.vSm || 0), free = Object.assign(Object.create(ctx), { noPass: () => false });
   // frenati in coda (scelta di Elia, 4 dic 2026: «passa dopo 8 s»): da 5 s si passa comunque sul lato libero, anche se arriva qualcuno di fronte (lui si stringe al bordo, come nella realtà)
   const noOnc = () => boxes.filter(b => b.dir !== -1);
   if (R.st === 'pass') keepPassing(R, R.force ? noOnc() : boxes, L, vPass, R.force ? free : ctx);
@@ -276,7 +277,7 @@ export function riderStep(R, T, dt, auto = true) {
   let lead = leaderOf(R, boxes, L, R.x, 120);
   if (R.st !== 'pass') {
     R.xT = home;
-    if (lead && lead.gap < Math.max(25, R.v * 5) && (lead.vL < (R.vSolo || R.v) - 0.25 || lead.vL < 1.5) && (R.cool || 0) <= 0) {
+    if (lead && lead.gap < Math.max(25, R.v * 5) && (lead.vL < (R.vSm || R.v) - 0.25 || lead.vL < 1.5) && (R.cool || 0) <= 0) {
       // fermo da un po' dietro a qualcosa: come un ciclista vero passa anche dove le auto non sorpassano (accanto alla fila, se di fronte è libero)
       const vp = Math.max(vPass, lead.vL + 0.6);
       if (tryPass(R, lead, boxes, L, vp, (R.held || 0) > 4 ? free : ctx)) R.force = false;
@@ -293,8 +294,8 @@ export function riderStep(R, T, dt, auto = true) {
     capV = Math.min(capOf(leaderOf(R, boxes, L, R.x, 120, R.chain)), capOf(leaderOf(R, boxes, L, R.xp, 120)));
     const lc = leaderOf(R, R.chain, L, R.x, 60); if (lc) capV = Math.min(capV, creepV(R, lc));
   } else capV = capOf(lead);
-  R.held = capV < 0.9 * (R.vSolo || R.v) ? (R.held || 0) + dt : 0;                    // frenato da chi sta davanti (dopo 4 s passa anche dove le auto non sorpassano, dopo 5 s anche con qualcuno di fronte, dopo 8 s attraverso)
-  R.stuck = capV < Math.min(1, 0.6 * (R.vSolo || R.v)) ? (R.stuck || 0) + dt : 0;      // fermo davvero (sotto 1 m/s), non solo in coda che avanza piano
+  R.held = capV < 0.9 * (R.vSm || R.v) ? (R.held || 0) + dt : 0;                    // frenato da chi sta davanti (dopo 4 s passa anche dove le auto non sorpassano, dopo 5 s anche con qualcuno di fronte, dopo 8 s attraverso)
+  R.stuck = capV < Math.min(1, 0.6 * (R.vSm || R.v)) ? (R.stuck || 0) + dt : 0;      // fermo davvero (sotto 1 m/s), non solo in coda che avanza piano
   // rete di sicurezza: fermo per più di 12 s (ingorgo raro) il ciclista passa comunque per 3 s, così l'allenamento non resta mai bloccato
   // e se dopo 8 s si è ancora frenati si passa attraverso, come in Zwift, finché si è dentro a chi sta davanti: le frenate restano di pochi secondi
   if (R.stuck > 8 || R.held > 8) R.ghost = Math.max(R.ghost || 0, 1);
