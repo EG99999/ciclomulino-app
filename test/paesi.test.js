@@ -131,3 +131,37 @@ test('paese: nessuna casa, chiesa o lampione sugli incroci, sulle rotonde e sull
   for (let d = 0; d < G.TRACK; d += 10) for (const side of [-1, 1]) { const c = churchOf({ i: 0, start: d - 650, church: d, side, name: 'X' }, () => 'city', roadsAt); if (!c || Math.abs(c.d - d) > 160) miss.push(d + '/' + side); }
   assert.deepEqual(miss, [], 'paesi senza chiesa');
 });
+
+/* ---------- Pixel 2D (scelta di Elia «anche il 2D»): stessi paesi del 3D, ricordati per pezzo e rifatti quando cambia la strada ---------- */
+const key = it => [it.type, Math.round(it.d * 1000) / 1000, it.side, it.k].join('/');
+/** paese del pezzo c come lo fa il 3D (world3d._buildChunk: townDecor e cartelli con le strade laterali dello stile Realistico) */
+function town3D(c) {
+  const roadsAt = (a, b) => sideRoads(a, b, { XING: G.XING, TRACK: G.TRACK, features: G.features, on: d => G.envD(d) !== 'mountains', W: 110 });
+  return { items: townDecor(c, { envOf: G.envD, townOf: G.townOf, path: new Path(null), amp: 9, W: 110, roadsAt }).map(key), signs: G.townSignsAt(c * CH, (c + 1) * CH, roadsAt) };
+}
+const same2D3D = (c0, c1, what) => { let n = 0; for (let c = c0; c < c1; c++) { const a = G.town2D(c), b = town3D(c); n += a.items.length; assert.deepEqual(a.items.map(key), b.items, what + ': pezzo ' + c); assert.deepEqual(a.signs, b.signs, what + ': cartelli del pezzo ' + c); } return n; };
+
+test('Pixel 2D: case, chiese, lampioni e cartelli uguali al 3D (workout, percorso vero, giro dei 4 ambienti, PAESE bloccato)', () => {
+  workout(2); assert.ok(same2D3D(0, 100, 'workout') > 100);
+  G.setWorkoutTerrain(false);
+  const r = new Route(JSON.parse(readFileSync(new URL('../routes/chiari-brescia.json', import.meta.url), 'utf8'))); G.setRoute(r); V.theme = 'auto';
+  const rov = r.places.find(p => p.n === 'Rovato'); assert.ok(same2D3D(Math.floor((rov.d - 700) / CH), Math.ceil((rov.d + 700) / CH), 'percorso') > 50);
+  assert.ok([-2, -1, 0, 1, 2].some(o => G.town2D(Math.floor(rov.d / CH) + o).items.some(it => it.type === 'chiesa' && Math.abs(it.d - rov.d) <= 160)), 'la chiesa di Rovato');
+  G.setRoute(null);
+  assert.ok(same2D3D(20, 32, 'giro') > 50);
+  for (let c = 0; c < 30; c++) for (const it of G.town2D(c).items) assert.equal(G.envD(it.d), 'city', 'giro: solo in paese, ' + key(it));
+  V.theme = 'city'; assert.ok(same2D3D(0, 33, 'PAESE bloccato') > 500);
+  const ch = []; for (let c = 0; c < 33; c++) { assert.deepEqual(G.town2D(c).signs, [], 'PAESE bloccato: niente cartelli'); for (const it of G.town2D(c).items) if (it.type === 'chiesa') ch.push(Math.round(it.d)); }
+  assert.equal(ch.length, 3, 'una chiesa ogni 1,3 km: ' + ch);
+  V.theme = 'country'; for (let c = 0; c < 33; c++) assert.deepEqual(G.town2D(c).items, [], 'PIANURA bloccata: nessuna casa');
+  V.theme = 'auto';
+});
+
+test('Pixel 2D: i pezzi di paese si ricordano; cambio di ambiente o di seduta li rifà; dopo una riprevisione si rifanno solo quelli da lì in avanti', () => {
+  workout(2); const a = G.town2D(3), b = G.town2D(8); assert.equal(G.town2D(3), a, 'stesso pezzo, stessa risposta');
+  const W = G.wkState(); W.cut = 8 * CH; W.cutGen++;                                // come wkTruncate: da 960 m in avanti
+  assert.equal(G.town2D(3), a, 'prima della riprevisione resta'); assert.notEqual(G.town2D(8), b, 'da lì in avanti si rifà');
+  const c = G.town2D(3); workout(2); assert.notEqual(G.town2D(3), c, 'seduta nuova: strada nuova');
+  const d = G.town2D(3); V.theme = 'city'; assert.notEqual(G.town2D(3), d, 'ambiente bloccato a mano'); V.theme = 'auto';
+  G.setWorkoutTerrain(false);
+});

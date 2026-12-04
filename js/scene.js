@@ -5,7 +5,7 @@
 import { gradeOf } from './plan.js';
 import { speedFor } from './physics.js';
 import { stepTraffic, riderStep, SIZE as TSIZE, HOME } from './traffic.js';
-import { townSigns } from './layout3d.js';
+import { townSigns, townDecor, casaDims, sideRoads, sagratoOf, TOWN, CHURCH, SIGN } from './layout3d.js';
 
 export const V = {
   theme: 'auto',      // 'auto' | country | hills | mountains | city
@@ -87,7 +87,8 @@ const TH = {
   country:   { sky0: '#4fb6ee', sky1: '#cdeeff', sun: '#fff3a0', cloud: '#ffffff', far: '#6aa7a0', far2: '#4f8f8a', g1: '#3fae3a', g2: '#36a032', road1: '#585864', road2: '#50505c', edge1: '#e8e8e8', edge2: '#d93a3a', obj: 'tree' },
   hills:     { sky0: '#f2a65a', sky1: '#fde9b0', sun: '#fff7d0', cloud: '#fff1d6', far: '#d29a62', far2: '#b87d4c', g1: '#a3b84f', g2: '#94aa44', road1: '#6a6258', road2: '#625a50', edge1: '#e8e0d0', edge2: '#b0643c', obj: 'cyp' },
   mountains: { sky0: '#6f98e0', sky1: '#d4e4ff', sun: '#ffffff', cloud: '#f0f5ff', far: '#8c93a8', far2: '#6e7690', g1: '#5d8a5a', g2: '#527d52', road1: '#5a5f6b', road2: '#525763', edge1: '#f0f0f0', edge2: '#c8c8d0', obj: 'pine' },
-  city:      { sky0: '#1c1448', sky1: '#d0558a', sun: '#ffd6a0', cloud: '#6a3f8c', far: '#1a1438', far2: '#120d2c', g1: '#2e2e42', g2: '#292939', road1: '#3d3d4c', road2: '#363645', edge1: '#9a9ab0', edge2: '#6a6a80', obj: 'bld' }
+  // paese lombardo di giorno (strato 3, scelta di Elia «anche il 2D»): cielo come in pianura, orti dietro le case, cordoli di pietra; far/far2 = muri e coppi lontani nella foschia
+  city:      { sky0: '#4fb6ee', sky1: '#cdeeff', sun: '#fff3a0', cloud: '#ffffff', far: '#d2c2a6', far2: '#b98a70', g1: '#5fa043', g2: '#57963c', road1: '#5a5a64', road2: '#53535d', edge1: '#dcd7cb', edge2: '#c4beb1', obj: 'bld' }
 };
 const COLKEYS = Object.keys(TH.country).filter(k => k !== 'obj');
 function envAt(z) { return ENV_ORDER[((Math.floor(z / ENV_LEN) % 4) + 4) % 4]; }      // anche dietro la partenza (distanze negative)
@@ -198,6 +199,25 @@ export function townOf(d) {
 }
 /** cartelli d'inizio e fine paese fra a e b (layout3d.townSigns), per il 3D e per il Pixel 2D; con un ambiente bloccato a mano niente cartelli (scelta di Elia) */
 export function townSignsAt(a, b, roadsAt = null) { return V.theme !== 'auto' ? [] : townSigns(a, b, { envOf: envD, townOf, roadsAt }); }
+/* ---------- paesi nel Pixel 2D (strato 3, scelta di Elia «anche il 2D»): case in fila, chiesa e lampioni li mette layout3d.townDecor come nel 3D,
+   su una strada dritta e piatta (curve e pendenze le fa il disegno); cartelli da townSignsAt. Un pezzo da 120 m si calcola una volta e resta finché
+   non cambiano ambiente bloccato, percorso o strada del workout; dopo una riprevisione si rifanno i pezzi da lì in avanti (come world3d._syncWorld). */
+const FLAT = { frame: () => ({ x: 0, y: 0, z: 0, yaw: 0 }) };
+/** strade laterali (incroci, rotonde, immissioni) come le vede il 3D: niente case, chiese e cartelli lì sopra */
+export const roads2D = (a, b) => sideRoads(a, b, { XING, TRACK, features, on: d => envD(d) !== 'mountains' });
+const T2 = { sig: '', cutGen: 0, chunks: new Map() };
+/** paese del pezzo c (distanza assoluta c·120 m): { items: case/chiesa/lampioni di townDecor, signs: cartelli } */
+export function town2D(c) {
+  const sig = [V.theme, ROUTE ? ROUTE.id || ROUTE.name || 'r' : '-', wkOn() ? WK.gen : 'no'].join('|');
+  if (sig !== T2.sig) { T2.sig = sig; T2.chunks.clear(); T2.cutGen = WK.cutGen; }
+  if (T2.cutGen !== WK.cutGen) { T2.cutGen = WK.cutGen; for (const k of [...T2.chunks.keys()]) if (k * CHUNK >= WK.cut - 1e-6) T2.chunks.delete(k); }
+  let v = T2.chunks.get(c);
+  if (!v) {
+    v = { items: townDecor(c, { envOf: envD, townOf, path: FLAT, amp: 0, roadsAt: roads2D }), signs: townSignsAt(c * CHUNK, (c + 1) * CHUNK, roads2D) };
+    T2.chunks.set(c, v); for (const k of T2.chunks.keys()) if (Math.abs(k - c) > 6) T2.chunks.delete(k);
+  }
+  return v;
+}
 const tk = k => TH[k] || TH.country;
 function palette() {
   if (V.theme !== 'auto') { V.env = V.theme; return tk(V.theme); }
@@ -228,7 +248,7 @@ function buildWorld() {
     if (th === 'country') type = r < .32 ? 'tree' : r < .42 ? 'house' : r < .52 ? 'cow' : r < .6 ? 'sheep' : r < .66 ? 'hay' : r < .8 ? 'bush' : r < .92 ? 'flower' : 'fence';
     else if (th === 'hills') type = r < .34 ? 'cyp' : r < .42 ? 'house' : r < .56 ? 'vine' : r < .64 ? 'sheep' : r < .78 ? 'bush' : r < .88 ? 'tree' : 'flower';
     else if (th === 'mountains') type = r < .4 ? 'pine' : r < .62 ? 'rock' : r < .72 ? 'goat' : r < .88 ? 'bush' : 'pine';
-    else type = r < .5 ? 'bld' : r < .75 ? 'lamp' : r < .9 ? 'banner' : 'bld';
+    else type = 'none';                           // in paese niente a caso: case, chiesa e lampioni li mette town2D (come nel 3D)
     statics.push({ z, side: hsh(i + 99) < 0.5 ? -1 : 1, off: hsh(i + 7) * 60 + (['cow', 'sheep', 'goat', 'hay', 'vine', 'flower'].includes(type) ? 14 : 0), k: i, type, th });
   }
   const colors = ['#d93a3a', '#3a6fd9', '#e8e8e8', '#2c2c34', '#e8b83a', '#3aa05a', '#8a3ad9'];
@@ -295,11 +315,10 @@ const flocks = []; for (let i = 0; i < 4; i++) flocks.push({ x: hsh(i + 400) * 3
 let lastTime = 0;
 function stepFlocks(dt) { for (const f of flocks) { f.x += f.vx * dt; if (f.x > 360) f.x = -40; if (f.x < -40) f.x = 360; f.y += Math.sin(V.time * 0.7 + f.ph) * 0.05; } }
 function drawBirds(H, th) {
-  const day = V.env !== 'city';
   for (const f of flocks) for (let i = 0; i < f.n; i++) {
     const x = f.x - i * 7 * Math.sign(f.vx) + Math.sin(i * 2 + f.ph) * 2, y = f.y + i * 2 + Math.sin(i) * 2;
     if (y > H - 4) continue;
-    const up = Math.sin(V.time * 9 + f.ph + i) > 0, col = day ? '#2a2a3a' : '#ffd0e0';
+    const up = Math.sin(V.time * 9 + f.ph + i) > 0, col = '#2a2a3a';
     R(x - 2, y + (up ? -1 : 1), 2, 1, col); R(x, y, 1, 1, col); R(x + 1, y + (up ? -1 : 1), 2, 1, col);
   }
 }
@@ -310,9 +329,6 @@ function drawObj(o, p, x, yb, th) {
   if (t === 'tree') { R(x - w * .08, yb - h * .4, Math.max(1, w * .16), h * .4, '#6b4a2b'); R(x - w * .5 + sw, yb - h, w, h * .65, '#2e8b2e'); R(x - w * .32 + sw * 1.4, yb - h * 1.12, w * .64, h * .2, '#3aa43a'); R(x - w * .5 + sw, yb - h * .7, w * .18, h * .3, '#237023'); }
   else if (t === 'cyp') { R(x - w * .22, yb - h * 1.25, w * .44, h * 1.25, '#3d5a2a'); R(x - w * .14, yb - h * 1.4, w * .28, h * .2, '#4d6e34'); R(x - w * .22, yb - h * 1.25, w * .1, h * 1.25, '#2f4720'); }
   else if (t === 'pine') { R(x - w * .06, yb - h * .25, Math.max(1, w * .12), h * .25, '#4a3320'); for (let i = 0; i < 3; i++) { const ww = w * (1 - i * .3); R(x - ww / 2, yb - h * (.3 + i * .32), ww, h * .34, i % 2 ? '#26603f' : '#1f4d36'); } if (V.env === 'mountains') R(x - w * .15, yb - h * 1.0, w * .3, h * .06, '#f4f8ff'); }
-  else if (t === 'bld') { const ww = w * 1.3, hh = h * 1.7; R(x - ww / 2, yb - hh, ww, hh, o.k % 2 ? '#3b3b66' : '#4a3a78'); R(x + ww / 2 - ww * .18, yb - hh, ww * .18, hh, 'rgba(0,0,0,.25)');
-    if (p > .22) { const cols = Math.max(2, Math.floor(ww / 6)), rows = Math.max(3, Math.floor(hh / 8)); for (let a = 0; a < cols; a++) for (let b = 0; b < rows; b++) if (hsh(o.k * 31 + a * 7 + b + Math.floor(V.time / 9 + hsh(a + b + o.k) * 3) * 0) > .4) R(x - ww / 2 + 3 + a * (ww - 4) / cols, yb - hh + 3 + b * (hh - 4) / rows, Math.max(1, ww / cols * .4), Math.max(1, hh / rows * .4), '#ffd96a'); } }
-  else if (t === 'lamp') { R(x, yb - 2.8 * S, Math.max(1, S * .08), 2.8 * S, '#555'); R(x - S * .5, yb - 2.8 * S, S * .6, Math.max(1, S * .1), '#555'); R(x - S * .5, yb - 2.7 * S, S * .25, Math.max(1, S * .12), '#ffe9a0'); }
   else if (t === 'house') { const ww = 4.5 * S, hh = 2.6 * S; R(x - ww / 2, yb - hh, ww, hh, '#e8d8b8'); R(x - ww / 2 - S * .3, yb - hh - S * 1.1, ww + S * .6, S * 1.1, '#b8553a'); R(x - ww * .1, yb - hh * .6, ww * .2, hh * .6, '#6b4a2b'); R(x + ww * .22, yb - hh * .75, ww * .2, hh * .25, '#7ab0d8'); }
   else if (t === 'cow') { const ww = 2.4 * S, hh = 1.3 * S, sw = Math.sin(V.time * 0.8 + o.k) * S * .05; R(x - ww / 2, yb - hh, ww, hh * .7, '#f4f1ff'); R(x - ww * .2, yb - hh, ww * .3, hh * .35, '#2a2a3a'); R(x + ww * .1 + sw, yb - hh * 1.1, ww * .28, hh * .5, '#f4f1ff'); R(x + ww * .3 + sw, yb - hh * .75, ww * .1, hh * .2, '#e8a0a0'); for (const lx of [-.4, -.2, .2, .4]) R(x + ww * lx, yb - hh * .32, Math.max(1, S * .14), hh * .32, '#f4f1ff'); }
   else if (t === 'sheep') { const ww = 1.4 * S, hh = .9 * S; R(x - ww / 2, yb - hh, ww, hh * .75, '#f0ece0'); R(x + ww * .38, yb - hh * .85, ww * .28, hh * .4, '#3a3a44'); R(x - ww * .3, yb - hh * .25, Math.max(1, S * .1), hh * .25, '#3a3a44'); R(x + ww * .2, yb - hh * .25, Math.max(1, S * .1), hh * .25, '#3a3a44'); }
@@ -320,7 +336,6 @@ function drawObj(o, p, x, yb, th) {
   else if (t === 'bush') { R(x - .9 * S, yb - .7 * S, 1.8 * S, .7 * S, '#2f7a30'); R(x - .6 * S + sw, yb - 1.0 * S, 1.2 * S, .5 * S, '#3e9a3c'); }
   else if (t === 'flower') { for (let i = 0; i < 5; i++) { const fx = x + (i - 2) * .45 * S, fh = (.35 + hsh(o.k + i) * .3) * S; R(fx, yb - fh, Math.max(1, S * .05), fh, '#2f7a30'); R(fx - S * .08 + sw * .5, yb - fh - S * .12, S * .2, S * .16, ['#ff5a5f', '#ffd24a', '#f4f1ff', '#c06aff', '#ff9ad0'][(o.k + i) % 5]); } }
   else if (t === 'fence') { for (let i = 0; i < 5; i++) R(x + (i - 2) * 1.1 * S, yb - .9 * S, Math.max(1, S * .12), .9 * S, '#8a6a42'); R(x - 2.4 * S, yb - .75 * S, 4.8 * S, Math.max(1, S * .08), '#a8884e'); R(x - 2.4 * S, yb - .4 * S, 4.8 * S, Math.max(1, S * .08), '#a8884e'); }
-  else if (t === 'banner') { R(x, yb - 3.2 * S, Math.max(1, S * .08), 3.2 * S, '#555'); R(x - .2 * S, yb - 3.0 * S + sw, 1.4 * S, 1.8 * S, ['#ff5a5f', '#4bc4ff', '#ffcc33'][o.k % 3]); }
   else if (t === 'rock') { R(x - 1.2 * S, yb - .9 * S, 2.4 * S, .9 * S, '#7a7a88'); R(x - .8 * S, yb - 1.4 * S, 1.6 * S, .6 * S, '#8c8c9a'); }
   else if (t === 'hay') { R(x - .9 * S, yb - 1.2 * S, 1.8 * S, 1.2 * S, '#d8b84a'); R(x - .9 * S, yb - .7 * S, 1.8 * S, Math.max(1, S * .08), '#a8882a'); }
   else if (t === 'vine') { for (let i = 0; i < 4; i++) R(x - 2 * S + i * 1.1 * S, yb - .9 * S, .5 * S, .9 * S, i % 2 ? '#4f7a2a' : '#5d8a32'); }
@@ -408,6 +423,7 @@ function collect(cxAt, rh, H) {
   for (const o of statics) {
     const dz = (((o.z - V.dist) % TRACK) + TRACK) % TRACK; if (dz < 6 || dz > 230) continue;
     const p = pOf(dz); if (p <= 0.01 || p >= 1.7) continue;
+    if (envD(V.dist + dz) === 'city') continue;      // in paese: town2D
     let type = o.type; if (V.theme !== 'auto') type = remap(o, V.theme); else if (ROUTE || wkOn()) type = remap(o, envOf(V.dist + dz));
     push(dz, () => { const yb = H + p * (180 - H), w = (3 + p * 26) * ZM, x = cxAt(p) + o.side * (rh(p) + 1 + p * 8 + 8 + o.off * p * ZM + w * .6); if (x < -60 || x > 380) return; drawObj({ ...o, type }, p, x, yb, null); });
   }
@@ -883,15 +899,18 @@ function remap(o, th) {
   if (th === 'country') return r < .6 ? 'tree' : r < .75 ? 'house' : r < .9 ? 'cow' : 'sheep';
   if (th === 'hills') return r < .6 ? 'cyp' : r < .75 ? 'house' : r < .9 ? 'vine' : 'sheep';
   if (th === 'mountains') return r < .65 ? 'pine' : r < .85 ? 'rock' : 'goat';
-  return r < .75 ? 'bld' : 'lamp';
+  return 'none';
 }
 
 /* ---------- sfondo lontano ---------- */
 function drawFar(th, H) {
   const fx = -V.curve * .8;
-  if (th.obj === 'bld') {
-    for (let x = -14; x < 334; x += 14) { const k = Math.floor((x - fx) / 14), h = 10 + hsh(k) * 30; R(x, H - h, 14, h, k % 2 ? th.far : th.far2);
-      for (let a = 0; a < 2; a++) for (let b = 0; b < Math.floor(h / 6); b++) if (hsh(k * 13 + a * 5 + b) > .55) R(x + 3 + a * 6, H - h + 3 + b * 6, 2, 2, '#ffd96a'); }
+  if (th.obj === 'bld') {                          // paese: muri e coppi lontani nella foschia, ogni tanto un campanile (di giorno, scelta di Elia)
+    for (let j = Math.floor((-20 - fx) / 15); j <= Math.ceil((340 - fx) / 15); j++) {
+      const x = j * 15 + fx, h = 7 + hsh(j * 3 + 1) * 8, wd = 13 + hsh(j * 3 + 2) * 4;
+      R(x, H - h, wd, h, j % 2 ? th.far : mixc(th.far, th.far2, .25)); R(x - 1, H - h - 2, wd + 2, 2.5, th.far2);
+      if (((j % 12) + 12) % 12 === Math.floor(hsh(Math.floor(j / 12) * 7 + 5) * 12)) { const tx = x + wd * .4, tH = 26 + hsh(j) * 8; R(tx, H - tH, 4, tH, mixc(th.far2, th.far, .2)); R(tx - .5, H - tH + 5, 5, 1, th.far); for (let i = 0; i < 4; i++) R(tx + i * .5, H - tH - 1.5 * (i + 1), 4 - i, 1.6, th.far2); }
+    }
   } else {
     for (let x = 0; x < 320; x += 2) { const u = x - fx;
       const h = 14 + 10 * Math.sin(u * .03) + 6 * Math.sin(u * .07 + 1.3) + (th.obj === 'pine' ? 10 * Math.max(0, Math.sin(u * .015 + .5)) : 0);
@@ -900,6 +919,109 @@ function drawFar(th, H) {
       R(x, H - h2, 2, h2, th.far);
       if (th.obj === 'pine' && h > 26) R(x, H - h, 2, 3, '#f4f8ff'); }
   }
+}
+
+/* ---------- paese lombardo nel Pixel 2D (strato 3): case in fila col fronte sul marciapiede (6,6 m), chiesa col sagrato e il campanile, lampioni, cartelli.
+   Ogni muro è un quadrilatero in prospettiva: P2(distanza davanti, metri dal centro strada, altezza) → punto sullo schermo, così le case seguono curve e
+   spostamenti del ciclista. Più vicino di 6 m non si disegna niente (come lo scenario). Misure e colori come nel 3D (layout3d.casaDims, CHURCH, models3d). */
+const WALLS2 = ['#e6c98e', '#dcae7f', '#e8d9bd', '#d8a18c', '#c9876a', '#e9e2d2', '#d9b96a', '#cdbfa0'], ROOFS2 = ['#b5583c', '#a94f36', '#bf6646', '#9c4a34'], AWN2 = ['#2f6b3e', '#a8352c', '#2d4f8a', '#7a5236'];
+const NEAR2 = 6;
+function poly(pts, col) { c.fillStyle = col; c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); c.fill(); }
+/** rettangolo sul piano L (metri dal centro strada) fra le distanze dA e dB, alto da hA a hB */
+const wq = (P2, dA, dB, L, hA, hB, col) => { if (dB <= NEAR2) return; dA = Math.max(dA, NEAR2); poly([P2(dA, L, hA), P2(dB, L, hA), P2(dB, L, hB), P2(dA, L, hB)], col); };
+/** rettangolo di testa (a distanza fissa dd) fra i piani LA e LB */
+const hq = (P2, dd, LA, LB, hA, hB, col) => { if (dd < NEAR2) return; poly([P2(dd, LA, hA), P2(dd, LB, hA), P2(dd, LB, hB), P2(dd, LA, hB)], col); };
+function drawCasa(it, P2) {
+  const { w, dp, fl, pal, h } = casaDims(it.k), s = it.side, k = it.k, m = it.d - V.dist, a0 = m - w / 2, a1 = m + w / 2; if (a1 <= NEAR2) return;
+  const n0 = Math.max(a0, NEAR2), Lf = s * TOWN.facade, Lb = s * (TOWN.facade + dp), Lm = (Lf + Lb) / 2, rH = 1.7 + dp * 0.05, Le = Lf - s * 0.45;
+  const wall = WALLS2[Math.floor(hsh(k + 1) * WALLS2.length)], roofC = ROOFS2[Math.floor(hsh(k + 2) * ROOFS2.length)];
+  poly([P2(n0, Lm, h + rH), P2(a1, Lm, h + rH), P2(a1, Lb + s * 0.45, h), P2(n0, Lb + s * 0.45, h)], shade(roofC, 0.78));       // falda dietro
+  if (a0 >= NEAR2) poly([P2(a0, Lf, 0), P2(a0, Lb, 0), P2(a0, Lb, h), P2(a0, Lm, h + rH), P2(a0, Lf, h)], shade(wall, 0.8));   // muro di testa col frontone
+  wq(P2, n0, a1, Lf, 0, h, wall);                                                                                            // facciata
+  const pm = 10 / Math.max(NEAR2, (n0 + a1) / 2) - 0.03;
+  if (36 * pm * ZM * 1.35 >= 1.6) {                                                                                          // finestre solo se si vedono
+    const n = Math.max(2, Math.floor(w / 2.7)), A = i => m + (i - (n - 1) / 2) * (w / n), door = Math.floor(hsh(k + 9) * n), shop = !pal && hsh(k + 11) < 0.3;
+    const glass = '#2c3136', shut = hsh(k + 5) < 0.6 ? '#4d7a4a' : '#7a5236', q = (dA, dB, hA, hB, col) => wq(P2, dA, dB, Lf, hA, hB, col);
+    if (pal) { q(a0, a1, 0, 3.4, shade(wall, 0.55)); for (let i = 0; i <= n; i++) { const x = a0 + 0.3 + i * (w - 0.6) / n; q(x - 0.28, x + 0.28, 0, 3.4, shade(wall, 0.95)); } }   // portico
+    else q(a0, a1, 0, 0.9, shade(wall, 0.78));                                                                               // zoccolo
+    for (let f = 0; f < fl; f++) {
+      const yy = f * 3.1 + 0.95; if (f) q(a0, a1, f * 3.1 + 0.1, f * 3.1 + 0.26, shade(wall, 1.08));                        // marcapiano
+      for (let i = 0; i < n; i++) {
+        const a = A(i);
+        if (f === 0) {
+          if (pal) continue; if (i === door) { q(a - 0.6, a + 0.6, 0, 2.3, '#5a3e2a'); continue; }
+          if (shop) { const hw = (w / n - 0.6) / 2; q(a - hw, a + hw, 0.25, 2.35, glass); q(a - hw - 0.15, a + hw + 0.15, 2.45, 2.85, AWN2[Math.floor(hsh(k + 13) * 4)]); continue; }
+        }
+        q(a - 0.77, a - 0.43, yy - 0.03, yy + 1.39, shut); q(a - 0.425, a + 0.425, yy, yy + 1.35, glass); q(a + 0.43, a + 0.77, yy - 0.03, yy + 1.39, shut);
+      }
+    }
+  }
+  poly([P2(n0, Le, h), P2(a1, Le, h), P2(a1, Lm, h + rH), P2(n0, Lm, h + rH)], roofC);                                       // falda verso la strada
+  poly([P2(n0, Lf, h - 0.05), P2(a1, Lf, h - 0.05), P2(a1, Le, h + 0.12), P2(n0, Le, h + 0.12)], shade(roofC, 0.6));          // gronda
+}
+function drawChiesa(it, P2) {
+  const C = CHURCH, s = it.side, d = it.d - V.dist, Lf = s * (TOWN.facade + TOWN.churchFront), Lb = Lf + s * C.dp;
+  const wall = '#e4d9c2', front = '#eee5d0', stone = '#d6ccb8', brick = '#b26b4b', roofC = '#a94f36', dark = '#2c3136';
+  const ta = d + C.towerA, t0 = ta - C.tower / 2, t1 = ta + C.tower / 2, Lt0 = Lf + s * (3 - C.tower / 2), Lt1 = Lf + s * (3 + C.tower / 2), Ltm = Lf + s * 3, T = C.towerH;
+  if (t1 > NEAR2) {                                                                                                          // campanile di mattoni, più avanti della facciata
+    hq(P2, t0, Lt0, Lt1, 0, T, shade(brick, 0.8)); wq(P2, t0, t1, Lt0, 0, T, brick);
+    for (const yy of [T * 0.45, T - 6.4, T - 0.4]) { hq(P2, t0 - 0.25, Lt0 - s * 0.25, Lt1 + s * 0.25, yy, yy + 0.45, stone); wq(P2, t0 - 0.25, t1 + 0.25, Lt0 - s * 0.25, yy, yy + 0.45, stone); }   // cornici
+    wq(P2, ta - 0.75, ta + 0.75, Lt0, T - 4.6, T - 1.8, '#241e1a'); hq(P2, t0, Ltm - s * 0.75, Ltm + s * 0.75, T - 4.6, T - 1.8, '#241e1a');   // cella campanaria
+    wq(P2, ta - 0.9, ta + 0.9, Lt0, T - 9.9, T - 8.1, '#f2efe6');                                                            // orologio
+    const tm = Math.max(ta, NEAR2), ap = P2(tm, Ltm, T + 5.2);                                                               // cuspide
+    if (t0 >= NEAR2) poly([P2(t0 - 0.2, Lt0 - s * 0.2, T), P2(t0 - 0.2, Lt1 + s * 0.2, T), ap], shade(roofC, 0.8));
+    poly([P2(Math.max(t0 - 0.2, NEAR2), Lt0 - s * 0.2, T), P2(t1 + 0.2, Lt0 - s * 0.2, T), ap], roofC);
+    const top = P2(tm, Ltm, T + 6.8), bar = P2(tm, Ltm, T + 6.0), pw = Math.max(0.35, (ap[1] - top[1]) * 0.08);
+    R(top[0] - pw / 2, top[1], pw, ap[1] - top[1], '#3a3a3a'); R(bar[0] - pw * 3, bar[1] - pw / 2, pw * 6, pw, '#3a3a3a');    // croce
+  }
+  const n0 = d - C.w / 2, n1 = d + C.w / 2; if (n1 <= NEAR2) return;
+  hq(P2, n0, Lf, Lb, 0, C.h, wall);                                                                                          // fianco della navata
+  if (n0 >= NEAR2) for (const b of [-5.5, 0, 5.5]) { const L = Lf + s * (C.dp / 2 + b); hq(P2, n0, L - s * 0.55, L + s * 0.55, 6.2, 9.6, dark); }
+  if (d > NEAR2) { const e = Math.max(n0 - 0.3, NEAR2); poly([P2(e, Lf, C.h), P2(e, Lb, C.h), P2(d, Lb, C.h + 4.2), P2(d, Lf, C.h + 4.2)], roofC); }   // falda col colmo verso la strada
+  wq(P2, n0 - 0.25, n1 + 0.25, Lf, 0, C.h + 1.1, front);                                                                     // facciata a capanna
+  poly([P2(Math.max(n0 - 0.25, NEAR2), Lf, C.h + 1.1), P2(n1 + 0.25, Lf, C.h + 1.1), P2(Math.max(d, NEAR2), Lf, C.h + 5.9)], front);   // timpano
+  for (const a of [-C.w / 2 + 0.2, -2.2, 2.2, C.w / 2 - 0.2]) wq(P2, d + a - 0.3, d + a + 0.3, Lf, 0, C.h - 0.5, stone);    // lesene
+  wq(P2, d - 1.6, d + 1.6, Lf, 4.4, 4.9, stone); wq(P2, d - 1.2, d + 1.2, Lf, 0, 4.4, '#4f3524');                            // portale
+  if (d - 1.45 > NEAR2) { const ro = (r, col) => poly([...Array(10)].map((_, i) => { const t = i / 10 * Math.PI * 2; return P2(d + Math.cos(t) * r, Lf, C.h - 2.6 + Math.sin(t) * r); }), col); ro(1.45, stone); ro(1.05, dark); }   // rosone
+}
+/** lampione del paese: palo di 5 m, braccio e lanterna verso la strada (s = lato) */
+function drawLamp2(p, x, yb, s) { const S = 36 * p * ZM, t = Math.max(1 / SCALE, S * 0.1); R(x - t / 2, yb - 5 * S, t, 5 * S, '#4a4a50'); R(s > 0 ? x - 1.1 * S : x, yb - 5 * S, 1.1 * S, t, '#4a4a50'); R(x - s * 1.0 * S - S * 0.25, yb - 4.95 * S, S * 0.5, S * 0.3, '#ffe9a0'); }
+/** cartello d'inizio o fine paese: bianco col bordo nero e il nome; quello di fine ha la barra rossa. Il nome va su due righe se è lungo */
+const SIGN_TXT = new Map();
+function signLines(name) {
+  let v = SIGN_TXT.get(name); if (v) return v;
+  c.save(); c.font = 'bold 10px "Arial Narrow", Arial, sans-serif'; const one = c.measureText(name).width; let best = null;
+  for (let i = 1; i < name.length - 1; i++) if (name[i] === ' ' || name[i] === '-') { const l1 = name.slice(0, name[i] === '-' ? i + 1 : i), l2 = name.slice(i + 1), mw = Math.max(c.measureText(l1).width, c.measureText(l2).width); if (!best || mw < best.mw) best = { l: [l1, l2], mw }; }
+  c.restore(); v = { one, two: best }; SIGN_TXT.set(name, v); return v;
+}
+function drawTownSign(p, x, yb, sg) {
+  const S = 36 * p * ZM, w = SIGN.w * S, h = SIGN.h * S, top = yb - (SIGN.y + SIGN.h) * S, b = Math.max(0.35, h * 0.07), t = Math.max(1 / SCALE, S * 0.07);
+  R(x - t / 2, yb - SIGN.y * S, t, SIGN.y * S, '#6a6a70'); R(x - w / 2, top, w, h, '#1d1d22'); R(x - w / 2 + b, top + b, w - 2 * b, h - 2 * b, '#f4f2ea');
+  if (h * SCALE < 9) R(x - w * 0.3, top + h * 0.42, w * 0.6, Math.max(1 / SCALE, h * 0.16), '#3a3a40');      // troppo lontano per leggere: una riga
+  else {
+    const L = signLines(sg.name), room = w - 4 * b; let lines = [sg.name], size = Math.min(h * 0.55, 10 * room / L.one);      // misure fatte a 10 px
+    if (L.two && size < h * 0.36) { const s2 = Math.min(h * 0.4, 10 * room / L.two.mw); if (s2 > size) { size = s2; lines = L.two.l; } }
+    c.save(); c.font = `bold ${size}px "Arial Narrow", Arial, sans-serif`; c.fillStyle = '#18181c'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    lines.forEach((l, i) => c.fillText(l, x, top + h / 2 + (i - (lines.length - 1) / 2) * size * 1.02)); c.restore();
+  }
+  if (sg.kind === 'out') { c.save(); c.strokeStyle = '#c8262c'; c.lineWidth = Math.max(1 / SCALE, h * 0.1); c.beginPath(); c.moveTo(x - w / 2 + 2 * b, top + h - 2 * b); c.lineTo(x + w / 2 - 2 * b, top + 2 * b); c.stroke(); c.restore(); }
+}
+/** quello che del paese si vede da qui: case, chiesa e lampioni dei pezzi davanti, cartelli, sagrati */
+function townView() {
+  const out = { items: [], signs: [], sag: [] }, c0 = Math.max(0, Math.floor((V.dist - 30) / CHUNK)), c1 = Math.floor((V.dist + 236) / CHUNK);
+  for (let k = c0; k <= c1; k++) { const t = town2D(k); for (const it of t.items) out.items.push(it); for (const sg of t.signs) out.signs.push(sg); }
+  for (const it of out.items) if (it.type === 'chiesa') { const [a, b] = sagratoOf(it); out.sag.push({ a, b, side: it.side }); }
+  return out;
+}
+function pushTown(list, town, cxAt, rh, H) {
+  const P2 = (dz, lat, hgt) => { const p = 10 / dz - 0.03; return [cxAt(p) + lat / RH * rh(p), H + p * (180 - H) - hgt * 36 * p * ZM]; };
+  const at = (dz, lat) => { const p = 10 / dz - 0.03; return [p, cxAt(p) + lat / RH * rh(p), H + p * (180 - H)]; };
+  for (const it of town.items) {
+    if (it.type === 'casa') { const { w } = casaDims(it.k), far = it.d + w / 2 - V.dist; if (far > NEAR2 && far - w < 232) list.push({ dz: far, fn: () => drawCasa(it, P2) }); }
+    else if (it.type === 'chiesa') { const far = it.d + CHURCH.towerA + CHURCH.tower / 2 - V.dist; if (far > NEAR2 && it.d - CHURCH.w / 2 - V.dist < 232) list.push({ dz: far, fn: () => drawChiesa(it, P2) }); }
+    else { const dz = it.d - V.dist; if (dz >= NEAR2 && dz < 230) list.push({ dz, fn: () => { const [p, x, yb] = at(dz, it.lat); drawLamp2(p, x, yb, it.side); } }); }
+  }
+  for (const sg of town.signs) { const dz = sg.d - V.dist; if (dz >= NEAR2 && dz < 230) list.push({ dz, fn: () => { const [p, x, yb] = at(dz, SIGN.lat); drawTownSign(p, x, yb, sg); } }); }
 }
 
 /* ---------- scena ---------- */
@@ -921,6 +1043,7 @@ export function drawScene() {
   drawBirds(H, th); drawFar(th, H);
 
   const rh = p => (4 + p * 105) * ZM, cxAt = p => 160 + V.curve * (1 - p) * (1 - p) - V.lat * 0.7 * rh(p);
+  const town = townView(), PAV = ['#b2ab9d', '#b8b1a3'], SAG = ['#cdc3ae', '#d3c9b4'];
   for (let y = H; y < 182; y++) {
     const p = (y - H) / (180 - H); if (p <= 0) continue;
     const ph = 1 / (p + .03), st = Math.floor(ph * 1.5 + V.dist * .25) & 1;
@@ -930,12 +1053,17 @@ export function drawScene() {
     R(cx - w, y, w * 2, 1.2, st ? th.road1 : th.road2);
     if (st) R(cx - (1 + p * 2) * ZM, y, (1 + p * 4) * ZM, 1.2, '#f1e9b0');
     const zabs = V.dist + 10 / (p + .03), rr = (((zabs - 360) % XING) + XING) % XING, d = rr < XING / 2 ? rr : rr - XING;
+    if (envD(zabs) === 'city') {                    // paese: marciapiede fino alle facciate e cordolo di pietra; davanti alla chiesa il sagrato
+      const fw = (TOWN.facade + 0.8) / RH * w, kb = Math.max(0.6, rw * 0.55);      // 0,8 m sotto le case: il bordo a righe del marciapiede non lascia denti verdi
+      R(cx - fw, y, fw - w, 1.2, PAV[st]); R(cx + w, y, fw - w, 1.2, PAV[st]); R(cx - w - kb, y, kb, 1.2, '#dcd7cb'); R(cx + w, y, kb, 1.2, '#dcd7cb');
+      for (const s of town.sag) if (zabs > s.a && zabs < s.b) { const sw = (TOWN.facade + TOWN.churchFront + 0.5) / RH * w; R(s.side > 0 ? cx + fw : cx - sw, y, sw - fw, 1.2, SAG[st]); }
+    }
     if (V.theme === 'auto' ? envOf(zabs) !== 'mountains' : V.theme !== 'mountains') {
       if (Math.abs(d) < 5) { R(-4, y, 328, 1.2, st ? th.road1 : th.road2); if (Math.abs(d) < .35) R(-4, y, 328, 1.2, '#c8c8d0'); }
       else if (Math.abs(d) < 8 && Math.abs(d) > 5.6) { for (let i = 0; i < 9; i += 2) R(cx - w + i * (w * 2 / 9), y, w * 2 / 9, 1.2, '#f4f4f4'); }
     }
   }
-  const list = collect(cxAt, rh, H);
+  const list = collect(cxAt, rh, H); pushTown(list, town, cxAt, rh, H);
   list.push({ dz: 9.6, fn: V.cam === 'third' ? drawRider : () => {} });
   list.sort((a, b) => b.dz - a.dz);
   for (const e of list) e.fn();
@@ -944,7 +1072,6 @@ export function drawScene() {
   const g = c.createRadialGradient(160, 90, 60, 160, 90, 220); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,8,28,.28)'); c.fillStyle = g; c.fillRect(0, 0, 320, 180);
   if (V.hitT > 0) { c.fillStyle = 'rgba(255,60,60,' + (V.hitT * .35) + ')'; c.fillRect(0, 0, 320, 180); }
   if (V.reduced) { c.fillStyle = 'rgba(255,77,109,.12)'; c.fillRect(0, 0, 320, 180); }
-  if (V.env === 'city' || V.theme === 'city') { c.fillStyle = 'rgba(40,10,70,.08)'; c.fillRect(0, 0, 320, 180); }
 }
 
 /* ---------- gesti ---------- */
