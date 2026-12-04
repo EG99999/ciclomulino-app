@@ -20,6 +20,7 @@ export const ENV_ORDER = ['country', 'hills', 'mountains', 'city'];
 export const ENV_NAME = { country: 'CAMPAGNA', hills: 'COLLINE', mountains: 'MONTAGNA', city: 'CITTÀ' };
 export const ENV_LEN = 900;                  // metri per ambiente (poi cambia in automatico)
 const TRACK = 3600, XING = 720;              // il mondo si ripete ogni 3600 m; un incrocio ogni 720 m
+const CAR_V = 14, CAR_LANE = 0, SLOW_V = 6.5;  // auto nel mio senso (m/s, corsia), ciclisti e trattori nel mio senso (m/s): uguali per tutti, nessuno passa dentro l'altro
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 let steps = [], TOTAL = 1, el = new Float32Array(2), elMin = 0, elMax = 1;
 const typeCol = { warmup: '#ffcc33', interval: '#ff5a5f', recovery: '#4be37a', cooldown: '#4bc4ff', rest: '#9a93c9' };
@@ -125,12 +126,15 @@ function buildWorld() {
   }
   const colors = ['#d93a3a', '#3a6fd9', '#e8e8e8', '#2c2c34', '#e8b83a', '#3aa05a', '#8a3ad9'];
   const shirts = ['#e8e8e8', '#3a6fd9', '#d93a3a', '#3aa05a', '#e8b83a', '#8a3ad9', '#ff7a1a'];
-  const add = (type, n, seed, o) => { for (let i = 0; i < n; i++) { const z = hsh(seed + i * 5) * TRACK; movers.push({ type, z0: z, k: seed + i, th: envAt(z), col: colors[Math.floor(hsh(seed + i * 11) * colors.length)], sh: shirts[Math.floor(hsh(seed + i * 13) * shirts.length)], ...o(i) }); } };
-  add('car', 16, 1000, i => ({ vel: 12 + hsh(1000 + i) * 6, lane: -0.18 }));
-  add('car', 24, 2000, i => ({ vel: -(11 + hsh(2000 + i) * 6), lane: -0.62, front: true }));
-  add('bike', 12, 3000, i => ({ vel: 4.5 + hsh(3000 + i) * 3.5, lane: 0.82 }));      // sul bordo destro: il ciclista (corsia 0.35) li supera senza toccarli
-  add('bike', 6, 4000, i => ({ vel: -(5 + hsh(4000 + i) * 3), lane: -0.82, front: true }));
-  add('tractor', 3, 5000, () => ({ vel: 3, lane: 0.82 }));
+  // Mezzi sulla strada (dic 2026): chi sta nella stessa corsia va alla STESSA velocità ed è distribuito lungo il giro, così nessuno sorpassa
+  // passando dentro l'altro; le corsie sono abbastanza lontane da non sovrapporsi (auto larghe 2,1 m = 0,28 di corsia per lato).
+  // pos(i, n): posto i di n lungo il giro, con un po' di caso ma almeno il 40% dello spazio tra uno e l'altro.
+  const add = (type, n, seed, o, pos = i => (i + 0.6 * hsh(seed + i * 5)) / n * TRACK) => { for (let i = 0; i < n; i++) { const z = pos(i); movers.push({ type, z0: z, k: seed + i, th: envAt(z), col: colors[Math.floor(hsh(seed + i * 11) * colors.length)], sh: shirts[Math.floor(hsh(seed + i * 13) * shirts.length)], ...o(i) }); } };
+  add('car', 16, 1000, () => ({ vel: CAR_V, lane: CAR_LANE }));                              // nel mio senso, al centro della mia metà: mi superano larghe
+  add('car', 24, 2000, () => ({ vel: -13, lane: -0.62, front: true }));                      // contromano
+  add('bike', 12, 3000, () => ({ vel: SLOW_V, lane: 0.82 }));                                 // sul bordo destro: il ciclista (corsia 0.35) li supera senza toccarli
+  add('bike', 6, 4000, () => ({ vel: -6, lane: -1.0, front: true }));                         // ciclisti contromano, sulla riga del bordo sinistro (le auto contromano li sfiorano senza toccarli)
+  add('tractor', 3, 5000, () => ({ vel: SLOW_V, lane: 0.82 }), i => (i * 1200 + 250) % TRACK);   // stessa corsia e velocità dei ciclisti, nei buchi tra uno e l'altro
   for (let i = 0; i < 70; i++) {
     const z = hsh(6000 + i * 3) * TRACK, th = envAt(z);
     const dens = th === 'city' ? 1 : th === 'country' ? 0.45 : 0.3; if (hsh(6100 + i) > dens + 0.25) continue;
@@ -140,7 +144,8 @@ function buildWorld() {
     const jn = { j, zc: 360 + XING * j, kind: JKIND[j % JKIND.length], lo: j * 13, prev: 999, armed: false, rel: 999 }; junctions.push(jn);
     for (let n = 0; n < 4; n++) {                 // due auto per lato: la seconda segue la prima in coda
       const d = n % 2 ? -1 : 1, sp = 1.1 + hsh(7000 + j * 4 + n) * 0.5;
-      const c = { zc: jn.zc, k: j * 4 + n, jn, d, vx: d * sp, u: -d * (3 + hsh(7100 + j * 7 + n) * 6 + (n >= 2 ? 2.5 : 0)), wait: hsh(7300 + j * 5 + n) * 6, stopped: false, sw: 0, lead: n >= 2 ? crossers[crossers.length - 2] : null, col: colors[Math.floor(hsh(7200 + j + n * 9) * colors.length)] };
+      // zc: ogni senso nella sua corsia della strada laterale (2 m prima o dopo il centro): le due file non si attraversano più
+      const c = { zc: jn.zc - d * 2, k: j * 4 + n, jn, d, vx: d * sp, u: -d * (3 + hsh(7100 + j * 7 + n) * 6 + (n >= 2 ? 2.5 : 0)), wait: hsh(7300 + j * 5 + n) * 6, stopped: false, sw: 0, lead: n >= 2 ? crossers[crossers.length - 2] : null, col: colors[Math.floor(hsh(7200 + j + n * 9) * colors.length)] };
       crossers.push(c); if (c.lead) c.lead.follower = c;
     }
   }
@@ -162,8 +167,9 @@ for (let i = 0; i < TRACK / 150; i++) {
   let z = i * 150 + 40 + hsh(8000 + i) * 70;
   const x = (((z - 360) % XING) + XING) % XING; if (x < 14 || x > XING - 14) z += 30;
   for (const f of features) { const dd = (((z - f.zc + TRACK / 2) % TRACK) + TRACK) % TRACK - TRACK / 2; if (Math.abs(dd) < 70) z += 90; }      // niente buche e cantieri dentro rotonde e immissioni
-  const works = hsh(8100 + i) < 0.3, lanePos = works ? (hsh(8200 + i) < 0.5 ? -1 : 1) * 0.45 : (hsh(8300 + i) - 0.35) * 0.9;
-  hazards.push({ type: works ? 'works' : 'pothole', z, lane: lanePos, w: works ? 0.85 : 0.22, k: i, prev: 999, done: false });
+  // cantieri (dic 2026) sul bordo destro, nella mia metà: prima stavano anche in mezzo alle corsie delle auto, che ci passavano attraverso
+  const works = hsh(8100 + i) < 0.3, lanePos = works ? 0.7 : (hsh(8300 + i) - 0.35) * 0.9;
+  hazards.push({ type: works ? 'works' : 'pothole', z, lane: lanePos, w: works ? 0.55 : 0.22, k: i, prev: 999, done: false });
 }
 for (const f of features) if (f.type === 'round') hazards.push({ type: 'island', z: f.zc, lane: -0.25, w: 0.8, k: 800 + f.k, prev: 999, done: false });      // l'isola centrale: in allenamento ci si passa a destra, nel gioco urtarla costa una vita
 buildWorld();
@@ -216,7 +222,7 @@ function drawHazard(h, p, x, yb, rw) {
     R(x - w * 1.25, yb - .05 * S, w * .28, Math.max(1, S * .05), '#6f6f7c'); R(x + w * 1.0, yb - .09 * S, w * .22, Math.max(1, S * .06), '#6f6f7c'); R(x + w * .6, yb - hh * 1.25, w * .2, Math.max(1, S * .04), '#6f6f7c');
   }
   else {
-    const w = h.w * rw;
+    const w = h.w / 2 * rw;      // h.w è la larghezza intera del cantiere (in corsie): prima era disegnato largo il doppio e il ciclista che lo evita ci passava dentro
     R(x - w, yb - .9 * S, w * 2, .22 * S, '#f4f1ff'); for (let i = 0; i < 8; i++) if (i % 2) R(x - w + i * w / 4, yb - .9 * S, w / 4, .22 * S, '#e8433a');
     R(x - w, yb - .68 * S, Math.max(1, S * .1), .68 * S, '#555'); R(x + w - S * .1, yb - .68 * S, Math.max(1, S * .1), .68 * S, '#555');
     for (let i = 0; i < 4; i++) { const cx = x - w * .8 + i * w * .53; R(cx - S * .22, yb - .1 * S, S * .44, .1 * S, '#222'); R(cx - S * .16, yb - .5 * S, S * .32, .4 * S, '#ff7a1a'); R(cx - S * .12, yb - .35 * S, S * .24, .1 * S, '#f4f1ff'); R(cx - S * .08, yb - .62 * S, S * .16, .14 * S, '#ff7a1a'); }
@@ -372,7 +378,7 @@ function collect(cxAt, rh, H) {
    ALLENAMENTO (V.auto = true): il ciclista ha sempre la precedenza e sta a destra. Nessuno lo urta mai: le auto che lo superano gli
    passano larghe, quelle agli incroci aspettano sul bordo finché non è passato, buche e lavori li evita da solo.
    GIOCO (V.auto = false, tastiera): tutto vale. Auto, ciclisti, trattori, auto agli incroci, buche e lavori possono colpirlo. */
-const HALF_W = { car: 0.3, bike: 0.12, tractor: 0.36 };      // mezza larghezza dei veicoli, in unità di corsia (la strada va da -1 a +1)
+const HALF_W = { car: 0.28, bike: 0.12, tractor: 0.36 };      // mezza larghezza dei veicoli, in unità di corsia (la strada va da -1 a +1; auto 3D larga 2,1 m)
 const wrapD = d => ((d + TRACK / 2) % TRACK + TRACK) % TRACK - TRACK / 2;
 /** distanza (m) di un mezzo dal ciclista: positiva = davanti */
 export function moverRel(m) { return wrapD(m.z0 + m.vel * V.time - V.dist); }
@@ -402,6 +408,16 @@ function crosserBlocked(x) {
   if (L) return L.cross !== 'green';
   return V.auto && jn.rel > -4 && jn.rel < 120 && jn.rel / Math.max(V.speed, 1) < 8;
 }
+/** prima di entrare sulla strada principale l'auto dell'incrocio guarda il traffico: se un mezzo passa sull'incrocio entro ~3 s aspetta (prima ci finiva dentro) */
+function mainTraffic(x) {
+  for (const m of movers) {
+    if (!HALF_W[m.type]) continue;
+    const rel = wrapD(m.z0 + m.vel * V.time - x.zc), eta = -rel / (m.vel || 1);
+    if (Math.abs(rel) < 6 || (eta > 0 && eta < 3.2)) return true;
+  }
+  for (const c of autos) if (c.vis && (c.st === 'free' || c.st === 'merge') && Math.abs(wrapD(c.z - x.zc)) < 45) return true;
+  return false;
+}
 function stepCrosser(x, dt) {
   const d = x.d, jn = x.jn; let p = x.u * d;
   if (p > 9.5) { p = -9.5; for (const o of [x.lead, x.follower]) if (o && Math.abs(o.u * d - p) < 1.3) p = Math.min(o.u * d, p) - 1.3; x.u = d * p; x.wait = 3 + hsh(x.k * 13 + Math.floor(V.time)) * 7; x.stopped = false; x.sw = 0; }      // è uscita dal lato opposto: dopo una pausa ricompare da lontano
@@ -410,7 +426,7 @@ function stepCrosser(x, dt) {
   let lim = Infinity;
   if (p < LINE + 0.02) {
     if (!x.stopped && jn.kind !== 'light' && np >= LINE) { x.stopped = true; x.sw = jn.kind === 'stop' ? 2.2 : 0.7; }
-    if (x.sw > 0) { x.sw -= dt; lim = LINE; } else if (crosserBlocked(x)) lim = LINE;
+    if (x.sw > 0) { x.sw -= dt; lim = LINE; } else if (crosserBlocked(x) || mainTraffic(x)) lim = LINE;
   }
   for (const o of [x.lead, x.follower]) if (o) { const q = o.u * d; if (q > p) lim = Math.min(lim, q - 1.2); }      // due auto dello stesso lato non si sovrappongono: chi sta dietro si accoda
   x.u = d * Math.max(p, Math.min(np, lim));
@@ -418,45 +434,93 @@ function stepCrosser(x, dt) {
 /* ---------- rotonde e immissioni: come girano e si fermano le auto ---------- */
 function featureOn(f) { const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + f.rel) : envAt(f.zc)) : V.theme; return th !== 'mountains'; }
 const normA = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a <= -Math.PI ? a + 2 * Math.PI : a; };
-const inWin = a => { const b = Math.abs(normA(a)); return b > 0.85 && b < 1.45; };            // i due tratti della rotonda che attraversano la corsia di chi pedala
+const RING_DA = (2.1 + 1.05) / RING_R;      // angolo in cui un'auto della rotonda tocca una corsia della strada (sua mezza lunghezza + mezza larghezza di chi va dritto)
+/** l'auto della rotonda all'angolo phi è sopra una delle corsie della strada (o su quella del ciclista)? */
+function ringOnBand(phi) {
+  for (const x of [...RING_LANES, V.lat * 0.7 * RH]) { const c = (x - RING_X) / RING_R; if (Math.abs(c) < 1) { const a = Math.acos(c); if (Math.abs(normA(a - phi)) <= RING_DA || Math.abs(normA(-a - phi)) <= RING_DA) return true; } }
+  return false;
+}
+/** chi va dritto sulla strada (mezzi e, in allenamento, il ciclista) passerà sulla corsia della rotonda mentre l'auto all'angolo phi (velocità w rad/s)
+ *  la occuperebbe? Allora l'auto della rotonda aspetta prima di entrarci. Se è già sopra, prosegue e la libera. */
+function moverCrossing(f, phi, w) {
+  const dA = RING_DA;
+  const goers = [];
+  for (const m of movers) {
+    const hw = HALF_W[m.type]; if (!hw) continue;
+    const rel = wrapD(m.z0 + m.vel * V.time - f.zc); if (Math.abs(rel) > 70) continue;
+    const ln = Math.abs(m.lane + 0.25) < 0.43 + hw ? (m.vel > 0 ? 0.17 + hw : -0.7 - hw) : m.lane;      // corsia sull'incrocio con l'anello (dopo lo spostamento per l'isola)
+    goers.push({ x: ln * RH, rel, v: m.vel, hl: (m.type === 'car' ? 2.1 : m.type === 'tractor' ? 1.8 : 0.9) + 1.05 });
+  }
+  const rr = wrapD(V.dist - f.zc);
+  if (V.auto) goers.push({ x: V.lat * 0.7 * RH, rel: rr, v: Math.max(V.speed, 1), hl: 0.9 + 1.05, rider: rr > -110 && rr < 16 && -rr / Math.max(V.speed, 1) < 9 });
+  for (const o of autos) if (o.kind === 'ramp' && o.st === 'free') { const rel = wrapD(o.z - f.zc); if (Math.abs(rel) < 70) goers.push({ x: islandLane(FREE_CAR, CAR_LANE, f.zc) * RH, rel, v: Math.max(o.v, 1), hl: 2.1 + 1.05 }); }
+  if (ringOnBand(phi)) return false;      // se l'auto della rotonda è già sopra una corsia della strada non si ferma lì in mezzo: prosegue e la libera
+  for (const g of goers) {
+    const c = (g.x - RING_X) / RING_R; if (Math.abs(c) >= 1) continue;
+    const a = Math.acos(c), zx = RING_R * Math.sin(a);
+    for (const pa of [a, -a]) {
+      const ahead = normA(pa - phi); if (ahead <= dA || ahead > 2.4) continue;
+      const t0 = (ahead - dA) / w, t1 = (ahead + dA) / w;                                   // quando l'auto della rotonda occuperebbe la corsia
+      if (g.rider) return true;                                                              // in allenamento il ciclista in arrivo (entro ~9 s) ha sempre la precedenza
+      const zp = pa > 0 ? zx : -zx, eta = (zp - g.rel) / (g.v || 1), half = g.hl / Math.abs(g.v || 1);
+      if (eta + half > t0 - 0.3 && eta - half < t1 + 0.3) return true;
+    }
+  }
+  return false;
+}
+const FREE_CAR = { type: 'car', vel: 1 };      // un'auto nel mio senso (per le auto delle immissioni già sulla strada)
+/** corsie (m, + a destra) su cui i mezzi della strada passano accanto all'isola della rotonda: dove l'anello le incrocia, chi gira non si ferma */
+const RING_LANES = [...new Set(movers.filter(m => HALF_W[m.type]).map(m => { const hw = HALF_W[m.type]; return (Math.abs(m.lane + 0.25) < 0.43 + hw ? (m.vel > 0 ? 0.17 + hw : -0.7 - hw) : m.lane) * RH; }))];
 /** corsia di un mezzo che passa a sinistra dell'isola della rotonda (si sposta man mano che si avvicina) */
-function islandLane(m, lane) {
+function islandLane(m, lane, z = m.z0 + m.vel * V.time) {
   const hw = HALF_W[m.type]; if (!hw) return lane;
   for (const f of features) if (f.type === 'round') {
-    const a = Math.abs(wrapD(m.z0 + m.vel * V.time - f.zc)); if (a >= 24 || Math.abs(lane + 0.25) >= 0.43 + hw) continue;
-    lane += (-0.7 - hw - lane) * clamp((24 - a) / 12, 0, 1);
+    const a = Math.abs(wrapD(z - f.zc)); if (a >= 24 || Math.abs(lane + 0.25) >= 0.43 + hw) continue;
+    // isola da -0.65 a +0.15: chi va nel mio senso passa a destra come il ciclista, chi viene contromano a sinistra (prima andavano tutti a sinistra, uno dentro l'altro)
+    lane += ((m.vel > 0 ? 0.17 + hw : -0.7 - hw) - lane) * clamp((24 - a) / 12, 0, 1);
   }
   return lane;
 }
 function stepAuto(c, dt) {
   const f = c.f;
   if (c.kind === 'ring') {
-    const np = c.phi + c.w * dt; let hold = !inWin(c.phi) && inWin(np) && V.auto && f.rel > -16 && f.rel < 110 && f.rel / Math.max(V.speed, 1) < 9;      // in allenamento chi gira aspetta il ciclista
-    for (const o of autos) if (o !== c && o.f === f && o.kind === 'ring') { const d = normA(o.phi - np); if (d > 0 && d < 0.8) hold = true; }       // e non tampona chi lo precede
+    // chi gira lascia passare chi va dritto: i mezzi della strada e, in allenamento, il ciclista (prima aspettava il ciclista fermo sulla corsia di ciclisti e trattori)
+    const np = c.phi + c.w * dt, onBand = ringOnBand(c.phi); let hold = moverCrossing(f, c.phi, c.w);
+    for (const o of autos) if (o !== c && o.f === f && o.kind === 'ring') {
+      const d = normA(o.phi - np);
+      if (d > 0 && d < 0.8) hold = true;                                       // non tampona chi lo precede
+      else if (!onBand && o.held && d > 0 && d < 2.8) hold = true;             // e se chi lo precede è fermo poco più avanti non entra nelle corsie per restarci in mezzo
+    }
+    c.held = hold;
     if (!hold) c.phi = normA(np);
     c.z = f.zc + RING_R * Math.sin(c.phi); c.m = RING_X + RING_R * Math.cos(c.phi); c.h = c.phi; return;
   }
   const zs = f.zc - 94, ze = f.zc + 12;
-  if (c.st === 'wait') { c.vis = false; c.t -= dt; const r = wrapD(zs - V.dist); if (c.t <= 0 && (r > 180 || r < -100)) { c.st = 'in'; c.s = 0; c.vis = true; } return; }
+  // una alla volta: la seconda auto della stessa immissione parte solo quando la prima è già sulla strada (prima facevano la stessa curva una dentro l'altra)
+  if (c.st === 'wait') { c.vis = false; c.t -= dt; const r = wrapD(zs - V.dist), busy = autos.some(o => o !== c && o.f === f && (o.st === 'in' || o.st === 'ramp' || o.st === 'merge')); if (c.t <= 0 && !busy && (r > 180 || r < -100)) { c.st = 'in'; c.s = 0; c.vis = true; } return; }
   if (c.st === 'in') {                                                           // dalla strada laterale alla corsia di accelerazione, in curva
     c.s = Math.min(1, c.s + 5.5 * dt / 55); const t = c.s, q = 1 - t;
     c.m = q * q * 40 + 2 * q * t * 5.8 + t * t * 5.8; c.z = q * q * (zs - 4) + 2 * q * t * (zs - 4) + t * t * (zs + 10); c.h = Math.atan2(68.4 * q, 28 * t);
     if (t >= 1) { c.st = 'ramp'; c.v = 5.5; c.h = 0; } return;
   }
-  const r2 = wrapD(ze - V.dist), blocked = V.auto && r2 > -12 && r2 / Math.max(V.speed, 1) < 12;     // in allenamento chi si immette lascia passare il ciclista
+  // in allenamento chi si immette lascia passare il ciclista; e sempre lascia passare le auto della corsia in cui entra (prima ci entrava dentro)
+  const laneBusy = movers.some(m => m.type === 'car' && m.vel > 0 && (() => { const dz = wrapD(m.z0 + m.vel * V.time - c.z); return dz > -40 && dz < 22; })())
+    || autos.some(o => o !== c && o.f === f && o.st === 'free' && Math.abs(wrapD(o.z - c.z)) < 25);
+  const r2 = wrapD(ze - V.dist), blocked = (V.auto && r2 > -12 && r2 / Math.max(V.speed, 1) < 12) || (c.st === 'ramp' && laneBusy);
   if (c.st === 'ramp') {
     const vmax = blocked ? Math.sqrt(2 * 3.5 * Math.max(0, ze - c.z)) : 12;
     c.v = Math.min(c.v + 1.6 * dt, vmax); c.z = Math.min(c.z + c.v * dt, blocked ? ze : 1e9); c.m = 5.8; c.h = 0;
     if (!blocked && c.z >= ze - 18) { c.st = 'merge'; c.mt = 0; } return;
   }
   if (c.st === 'merge') {
-    c.mt += dt; const k = Math.min(1, c.mt / 3.5), dm = -6.5 * 6 * k * (1 - k) / 3.5;
-    c.v = Math.min(c.v + 1.6 * dt, 12); c.z += c.v * dt; c.m = 5.8 - 6.5 * k * k * (3 - 2 * k); c.h = Math.atan2(-dm, c.v);
+    const shift = 5.8 - CAR_LANE * RH;                                              // dalla corsia di accelerazione alla corsia delle auto nel mio senso
+    c.mt += dt; const k = Math.min(1, c.mt / 3.5), dm = -shift * 6 * k * (1 - k) / 3.5;
+    c.v = Math.min(c.v + 1.6 * dt, CAR_V); c.z += c.v * dt; c.m = 5.8 - shift * k * k * (3 - 2 * k); c.h = Math.atan2(-dm, c.v);
     if (k >= 1) { c.st = 'free'; c.h = 0; } return;
   }
-  c.v = Math.min(c.v + 1.6 * dt, 12.5); c.z += c.v * dt; c.h = 0;
-  { const R = V.lat * 0.7, rel = wrapD(c.z - V.dist), d = -0.18 - R, k = 1 - Math.abs(rel) / 30; let lane = -0.18;      // come ogni auto sulla strada: passa larga se il ciclista è vicino
-    if (V.auto && k > 0 && Math.abs(d) < 0.43) lane += (R + (d >= 0 ? 0.43 : -0.43) + 0.18) * Math.min(1, k * 2); c.m = lane * RH; }
+  c.v = Math.min(c.v + 1.6 * dt, CAR_V); c.z += c.v * dt; c.h = 0;                  // poi va come le altre auto: stessa corsia e stessa velocità, nessuno la raggiunge
+  { const R = V.lat * 0.7, rel = wrapD(c.z - V.dist), gap = HALF_W.car + 0.13, d = CAR_LANE - R, k = 1 - Math.abs(rel) / 30; let lane = CAR_LANE;      // come ogni auto sulla strada: passa larga se il ciclista è vicino
+    if (V.auto && k > 0 && Math.abs(d) < gap) lane += (R + (d >= 0 ? gap : -gap) - lane) * Math.min(1, k * 2); c.m = islandLane(FREE_CAR, lane, c.z) * RH; }
   const d = wrapD(c.z - V.dist); if (d > 260 || d < -80) { c.st = 'wait'; c.t = 6 + hsh(c.k + Math.floor(V.time)) * 10; c.vis = false; }
 }
 /* Partenza libera: dopo ogni partenza o ripartenza (salto di posizione) la strada intorno al ciclista resta senza ostacoli, auto e incroci con auto,

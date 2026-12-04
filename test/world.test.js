@@ -47,12 +47,14 @@ const saveCars = () => G.crossers.map(c => ({ c, u: c.u, wait: c.wait, stopped: 
 const restoreCars = saved => { for (const q of saved) Object.assign(q.c, { u: q.u, wait: q.wait, stopped: q.stopped, sw: q.sw }); };
 test('allenamento: l\'auto che deve attraversare lascia passare il ciclista (senza la regola ci sarebbe stato lo scontro)', () => {
   const jn = J('yield'), x = carsOf(jn).find(c => c.d === 1 && !c.lead), speed = 8, saved = saveCars();
+  // un momento in cui sulla strada principale non passa nessuno vicino all'incrocio (dic 2026: l'auto laterale aspetta anche il traffico, non solo il ciclista)
+  const quiet = (() => { for (let T = 0; T < 4000; T += 1) { if (G.movers.filter(m => m.type !== 'ped').every(m => { for (let t = 1.5; t <= 3.5; t += 0.25) if (Math.abs(wrap(m.z0 + m.vel * (T + t) - jn.zc)) < 50) return false; return true; })) return T; } throw new Error('nessun momento tranquillo'); })();      // conta solo quando l'auto è alla linea (circa 2,5 s)
   const run = auto => {
     for (const c of G.crossers) Object.assign(c, { wait: 999, stopped: true, sw: 0 });
-    Object.assign(x, { wait: 0, vx: 1.3, u: 0.25 - 1.3 * 3.75 });                  // senza regola arriverebbe in mezzo alla strada proprio quando passa il ciclista
-    const V = G.V; Object.assign(V, { dist: jn.zc - 30, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto, traffic: true, hazards: false, time: 0, speed, events: [] }); V._ld = null;
+    Object.assign(x, { wait: 0, vx: 1.3, u: 0.25 - 1.3 * (30 + x.zc - jn.zc) / speed });       // senza regola arriverebbe in mezzo alla strada proprio quando passa il ciclista (sulla sua corsia della strada laterale, x.zc)
+    const V = G.V; Object.assign(V, { dist: jn.zc - 30, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto, traffic: true, hazards: false, time: quiet, speed, events: [] }); V._ld = null;
     let overlaps = 0; const dt = 1 / 60;
-    for (let t = 0; t < 8; t += dt) { V.time += dt; V.dist += speed * dt; G.updateWorld(dt); G.drainEvents(); if (Math.abs(jn.zc - V.dist) < 1.6 && Math.abs(x.u * 1.2 - V.lat * 0.7) < 0.33) overlaps++; }
+    for (let t = 0; t < 8; t += dt) { V.time += dt; V.dist += speed * dt; G.updateWorld(dt); G.drainEvents(); if (Math.abs(x.zc - V.dist) < 1.6 && Math.abs(x.u * 1.2 - V.lat * 0.7) < 0.33) overlaps++; }
     return overlaps;
   };
   const senza = run(false), con = run(true); restoreCars(saved);
@@ -190,14 +192,14 @@ test("rotonda: le auto girano in senso antiorario sulla corsia esterna attorno a
   const adv = ((c.phi - p0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); restoreAutos(sv);
   assert.ok(maxErr < 0.01, "sempre sul cerchio: " + maxErr); assert.ok(adv > 2.5 && adv < 6, "avanza in senso antiorario: " + adv);
 });
-test("rotonda, allenamento: chi gira aspetta il ciclista prima del tratto che attraversa la sua corsia, poi riparte", () => {
+test("rotonda, allenamento: chi gira aspetta il ciclista prima di entrare nelle corsie della strada (non in mezzo), poi riparte", () => {
   const f = F1("round"), sv = saveAutos(), V = G.V, c = autosOf(f)[0], other = autosOf(f)[1];
-  c.phi = -1.5; other.phi = 1.6;
+  c.phi = -2.6; other.phi = 1.6;       // prima delle corsie contromano: da lì in poi la rotonda attraversa tutta la strada fino a destra del ciclista
   Object.assign(V, { dist: f.zc - 60, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto: true, traffic: true, hazards: false, time: 0, speed: 8, events: [] }); V._ld = null;
   let held = 0, overlaps = 0; const dt = 1 / 60;
-  for (let t = 0; t < 3; t += dt) { V.time += dt; V.dist += 8 * dt; G.updateWorld(dt); G.drainEvents(); if (Math.abs(c.phi + 1.45) < 0.03) held++; }
+  for (let t = 0; t < 3; t += dt) { V.time += dt; V.dist += 8 * dt; G.updateWorld(dt); G.drainEvents(); if (c.phi < -2.38) held++; }
   for (let t = 0; t < 8; t += dt) { V.time += dt; V.dist += 8 * dt; G.updateWorld(dt); G.drainEvents(); for (const a of autosOf(f)) if (Math.abs(a.z - V.dist) < 1.8 && Math.abs(a.m / 3.8 - V.lat * 0.7) < 0.35) overlaps++; }
-  const moved = c.phi > -1.3; restoreAutos(sv);
+  const moved = c.phi > -2.3 || c.phi > 0; restoreAutos(sv);
   assert.ok(held > 150, "ferma mentre il ciclista arriva: " + held); assert.equal(overlaps, 0, "mai addosso al ciclista"); assert.ok(moved, "riparte dopo il passaggio");
 });
 test("rotonda: nel gioco l isola si urta e costa una vita, in allenamento ci si passa accanto senza toccarla", () => {
