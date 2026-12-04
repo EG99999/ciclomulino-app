@@ -3,7 +3,7 @@
 // Schermate di Open Trainer: home, scelta attività, collegamento, impostazioni, storico, creatore di workout.
 import { drawLogo } from './logo.js';
 import { TYPES, newStep, newRep, toSession, fromBlocks, totalSeconds, check } from './creator.js';
-import { REPO_URL, BUILD } from './config.js';
+import { REPO_URL, BUILD, VERSION, NOVITA } from './config.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -35,11 +35,11 @@ export function createScreens(api) {
     root.innerHTML = `<div class="home">
       <div class="logowrap"><canvas id="logoCv" aria-label="Open Trainer"></canvas></div>
       <div class="homeRow"><button class="mc big" id="hGo">VAI</button><button class="mc sq" id="hSet" title="Impostazioni" aria-label="Impostazioni">⚙</button></div>
-      <div class="homeSub"><button class="mc small" data-go="history">STORICO</button><button class="mc small" id="hTut">TUTORIAL</button></div>
-      <div class="ver">Open Trainer · versione ${esc(BUILD)}${api.S.name ? ' · ciao ' + esc(api.S.name) : ''} · <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">codice sorgente (AGPL-3.0)</a></div></div>`;
+      <div class="homeSub"><button class="mc small" data-go="history">STORICO</button><button class="mc small" id="hTut">TUTORIAL</button><button class="mc small" id="hExit" title="Chiude Open Trainer">⏻ ESCI</button></div>
+      <div class="ver">Open Trainer · <button class="lnk" data-go="novita" title="Novità di questa versione">versione ${VERSION} · novità</button>${api.S.name ? ' · ciao ' + esc(api.S.name) : ''} · <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">codice sorgente (AGPL-3.0)</a></div></div>`;
     const draw = () => { const cv = $('logoCv'); if (cv) drawLogo(cv, Math.min(14, Math.max(5, Math.floor(Math.min(innerWidth * 0.82, 880) / 44)))); };
     draw(); if (onResize) removeEventListener('resize', onResize); onResize = draw; addEventListener('resize', onResize);
-    $('hGo').onclick = () => show('select'); $('hSet').onclick = () => show('settings'); $('hTut').onclick = () => api.startTutorial(); wire();
+    $('hGo').onclick = () => show('select'); $('hSet').onclick = () => show('settings'); $('hTut').onclick = () => api.startTutorial(); $('hExit').onclick = () => api.exitApp(); wire();
   }
 
   /* ---------------- SCELTA ---------------- */
@@ -297,6 +297,14 @@ export function createScreens(api) {
     draw();
   }
 
-  const views = { home, select, connect, settings, history, creator };
+  /* ---------------- NOVITÀ ---------------- */
+  function novita() {
+    root.innerHTML = `<div class="panel"><h1>NOVITÀ</h1><p class="hint">Versione installata: <b>${VERSION}</b> (${esc(BUILD)}).</p>
+      ${NOVITA.map(n => `<h2>Versione ${n.v} · ${new Date(n.data + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</h2><ul class="novita">${n.voci.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('')}
+      <div class="nav">${back('home')}</div></div>`;
+    wire();
+  }
+
+  const views = { home, select, connect, settings, history, creator, novita };
   return { show, get cur() { return cur; }, refreshConnect: () => { if (cur === 'connect') connect(); }, park };
 }

@@ -396,7 +396,7 @@ async function finalizeRide(s) {
   queueStateSync(500);                                    // OneDrive: unisce lo storico con quello degli altri PC e lo carica
 }
 function showDone() {
-  const s = A.session; A.doneShown = true; keepAwake(false); saveRun(); finalizeRide(s);
+  const s = A.session; A.doneShown = true; keepAwake(false); saveRun(); A.finalizing = finalizeRide(s);      // ESCI aspetta questo salvataggio prima di chiudere
   D.log('ride.done', { reason: s.doneReason, t: D.round(s.t, 1), km: D.round(s.dist / 1000, 3), avgW: Math.round(s.avgPower), np: D.round(A.cc.np, 0), kj: Math.round(s.kj), avgHr: Math.round(s.avgHr), mode: A.mode });
   D.rec.flush(true);
   $('dTitle').textContent = A.mode === 'test' ? 'TEST FINITO' : s.doneReason === 'stopped' ? 'SEDUTA TERMINATA' : 'SEDUTA COMPLETATA';
@@ -433,7 +433,25 @@ $('btnTrainer').onclick = connectTrainer; $('btnHr').onclick = connectHr; $('btn
 $('goAgain').onclick = gameAgain; $('goExit').onclick = () => { $('gameover').hidden = true; if (A.mode === 'keys') stopKeys(); };
 $('btnPauseMenu').onclick = () => { toggleGo(); menuOpen(false); };
 $('btnGo').onclick = toggleGo; $('btnSkip').onclick = () => A.session && A.session.skip();
-$('btnEnd').onclick = endSession; $('btnReset').onclick = resetSession;
+$('btnEnd').onclick = endSession; $('btnReset').onclick = resetSession; $('btnExit').onclick = () => exitApp();
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+/** ESCI (richiesta di Elia del 4 dic 2026): chiude la seduta in corso salvando il .FIT, scollega trainer e FC e chiude la finestra dell'app */
+async function exitApp() {
+  const s = A.session, running = s && s.started && !s.done && A.mode !== 'keys';
+  if (!confirm(running ? 'Seduta in corso: la chiudo, salvo il .FIT ed esco?' : 'Uscire da Open Trainer?')) return;
+  toast('Salvo e chiudo…');
+  if (running) {
+    s.finish('stopped');
+    const t0 = performance.now(); while (!A.doneShown && performance.now() - t0 < 3000) await sleepMs(100);      // il ciclo principale vede la fine e avvia il salvataggio
+  }
+  if (A.finalizing) { try { await Promise.race([A.finalizing, sleepMs(15000)]); } catch { /* già segnalato */ } }
+  try { D.rec.flush(true); } catch { /* il registro non deve bloccare l'uscita */ }
+  keepAwake(false);
+  try { if (A.trainer) { A.trainer.wantConnected = false; await Promise.race([A.trainer.disconnect(), sleepMs(2000)]); } } catch { /* già scollegato */ }
+  try { if (A.hrDev) await Promise.race([A.hrDev.disconnect(), sleepMs(1500)]); } catch { /* già scollegato */ }
+  window.close();
+  setTimeout(() => toast(running ? 'Seduta salvata. Il browser non lascia chiudere da qui: chiudi la finestra con la X.' : 'Il browser non lascia chiudere da qui: chiudi la finestra con la X.'), 400);
+}
 $('btnFit').onclick = () => downloadFit(); $('btnCloseDone').onclick = () => { $('done').hidden = true; leaveRide(); };
 $('btnUseFtp').onclick = useTestFtp; $('btnHome').onclick = exitToHome;
 $('recResume').onclick = restoreRun; $('recFit').onclick = fitFromRecovery; $('recDiscard').onclick = () => { store.del(RUN_KEY); $('recover').hidden = true; A.rec = null; };
@@ -613,9 +631,9 @@ function ui() {
   const w = Math.round(A.inp.power * (s.started || connected ? 1 : 0));
   $('hudW').textContent = w; $('tW').textContent = w;
   const zc = zoneCol(w / A.ftp * 100); $('tileW').style.borderColor = zc; $('tW').style.color = zc;
-  const lowFactor = keys ? '' : s.erg.R > 0.01 ? ' → ' + s.targetW : s.erg.L < 0.99 ? ' ×' + Math.round(s.erg.L * 100) + '%' : '';
+  const lowFactor = keys ? '' : s.erg.R > 0.01 && !s.paused ? ' → ' + s.targetW : s.erg.L < 0.99 ? ' ×' + Math.round(s.erg.L * 100) + '%' : '';
   const tg = keys ? 'GIOCO' : A.mode === 'free' ? 'LIBERA' : st.lo + (st.hi !== st.lo ? '-' + st.hi : '');
-  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? 'tastiera' : A.mode === 'free' ? 'libera' : tg + ' W' + (s.erg.R > 0.01 ? ' → ' + s.targetW + ' W' : '');
+  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? 'tastiera' : A.mode === 'free' ? 'libera' : tg + ' W' + (s.erg.R > 0.01 && !s.paused ? ' → ' + s.targetW + ' W' : '');
   $('tA3').textContent = Math.round(s.avg3); $('tAS').textContent = Math.round(s.avgStep);
   const cad = Math.round(A.inp.cad); $('tCad').textContent = cad; $('hudCad').textContent = cad || '--';
   const hr = A.inp.hr ? Math.round(A.inp.hr) : '--'; $('tHR').textContent = hr; $('hudHR').textContent = hr;
@@ -1026,7 +1044,7 @@ if (!A.plan) logEv('Carica piano-app.json per iniziare');
 if (!bleAvailable()) logEv('Web Bluetooth assente: usa Edge/Chrome. Il simulatore funziona comunque.');
 checkRecovery();
 const api = {
-  A, S, saveS, toast, applySettings, startTutorial, openWizard, ftp: refFtp, planFtp, ftpSource,
+  A, S, saveS, toast, applySettings, startTutorial, openWizard, exitApp, ftp: refFtp, planFtp, ftpSource,
   realSource, ccPages: () => parsePages(S.ccPages), ccFields: () => FIELD_IDS.map(id => [id, FIELDS[id].name]),
   ccSet: pages => { S.ccPages = pages ? serializePages(pages) : DEFAULT_PAGES; saveS(); A.ccPage = 0; A.ccSig = ''; },
   onScreen: n => { if (A.screen !== n) D.log('screen', { n, from: A.screen }); A.screen = n; document.body.dataset.screen = n; },
