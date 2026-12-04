@@ -21,7 +21,7 @@ export const V = {
 export let SCALE = 3;                      // risoluzione interna 960x540: bordi morbidi, niente pixel grossi
 let ZM = 1;                                  // zoom: 1ª persona più vicina alla strada
 export const ENV_ORDER = ['country', 'hills', 'mountains', 'city'];
-export const ENV_NAME = { country: 'CAMPAGNA', hills: 'COLLINE', mountains: 'MONTAGNA', city: 'CITTÀ' };
+export const ENV_NAME = { country: 'PIANURA', hills: 'FRANCIACORTA', mountains: 'PREALPI', city: 'PAESE' };      // nomi lombardi (patch «mondo», scelta di Elia)
 export const ENV_LEN = 900;                  // metri per ambiente (poi cambia in automatico)
 const TRACK = 3600, XING = 720;              // il mondo si ripete ogni 3600 m; un incrocio ogni 720 m
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -38,6 +38,7 @@ export function setProfile(plan, ftp, speedFor) {
     el[i] = el[i - 1] + s.slope / 100 * speedFor(s.mid, s.slope);
   }
   elMin = Math.min(...el); elMax = Math.max(...el);
+  V.prog = 0; wkReset();                      // seduta nuova: strada e ambienti del workout si riprevedono da capo (patch «mondo»)
 }
 
 /* ---------- utilità ---------- */
@@ -88,18 +89,90 @@ const TH = {
   city:      { sky0: '#1c1448', sky1: '#d0558a', sun: '#ffd6a0', cloud: '#6a3f8c', far: '#1a1438', far2: '#120d2c', g1: '#2e2e42', g2: '#292939', road1: '#3d3d4c', road2: '#363645', edge1: '#9a9ab0', edge2: '#6a6a80', obj: 'bld' }
 };
 const COLKEYS = Object.keys(TH.country).filter(k => k !== 'obj');
-function envAt(z) { return ENV_ORDER[Math.floor(z / ENV_LEN) % 4]; }
+function envAt(z) { return ENV_ORDER[((Math.floor(z / ENV_LEN) % 4) + 4) % 4]; }      // anche dietro la partenza (distanze negative)
 let ROUTE = null;
 /** percorso reale attivo (o null = mondo generato) */
 export function setRoute(r) { ROUTE = r; }
-/** ambiente alla distanza assoluta z (m): dal percorso reale se c'e', altrimenti ciclico */
-const envOf = z => ROUTE ? ROUTE.env(z) : envAt(z);
+/* ---------- strada e ambienti dal workout (patch «mondo», dic 2026, scelte di Elia) ----------
+   Nei workout senza percorso vero la strada 3D sale nei work e scende nei recuperi, e l'ambiente segue la pendenza: pianura in piano (con un paese
+   ogni tanto), Franciacorta nelle salite leggere, Prealpi in quelle dure; in discesa resti dove sei; mai un cambio prima di 900 m.
+   La pendenza davanti si prevede da dove sei nel piano e dalla velocità che avrai (watt dello step). Una cella di 4 m, una volta chiesta, non cambia più:
+   i pezzi di mondo già costruiti restano giusti anche se si rifanno. Se piano e strada si scollano (Tab, soste, stacco) si riprevede dal pezzo di mondo dopo.
+   Senza piano (gioco con la tastiera, pedalata libera) resta il giro dei 4 ambienti ogni 900 m e le colline decorative. */
+export const ENV_MIN = 900, CITY_LEN = 650, CITY_GAP = 2400, WK_CELL = 4, WK_SYNC = 25, CHUNK = 120;
+const WK = { want: false, d0: -160, g: [], tx: [], segs: [], lastCityEnd: -1e9, gen: 0, cut: null, cutGen: 0, syncFrom: -Infinity };
+/** strada e ambiente dal workout attivi? (main.js: solo allenamenti e test, senza percorso vero) */
+export function wkOn() { return WK.want && !ROUTE && steps.length > 0; }
+export function setWorkoutTerrain(on) { on = !!on; if (on !== WK.want) { WK.want = on; wkReset(); } }
+/** numero della strada generata (cambia a ogni seduta nuova) e ultimo punto da cui si è riprevisto: il 3D li usa per rifare tracciato e pezzi di mondo */
+export function wkGen() { return WK.gen; }
+export function wkCut() { return { at: WK.cut, gen: WK.cutGen }; }
+/** stato interno (test e revisione) */
+export const wkState = () => WK;
+function wkReset() { WK.g = []; WK.tx = []; WK.segs = []; WK.lastCityEnd = -1e9; WK.cut = null; WK.gen++; WK.syncFrom = -Infinity; }
+const stepGrade = s => clamp(s.grade != null ? s.grade : (s.slope || 0), -10, 14);
+/** ambiente per una pendenza: null = in discesa, resta quello di prima */
+export const envClass = g => g >= 4.5 ? 'mountains' : g >= 2 ? 'hills' : g <= -1.5 ? null : 'country';
+/** pendenza (%) dello step in cui sarai alla distanza d e momento del piano (s) in cui ci arriverai, previsti da adesso */
+export function wkPredict(d) {
+  const tNow = clamp(V.prog || 0, 0, 1) * TOTAL, spd = s => Math.max(2, speedFor(s.mid || 150, stepGrade(s)));
+  let i = steps.findIndex(s => tNow >= s.start && tNow < s.start + s.dEst); if (i < 0) i = tNow <= 0 ? 0 : steps.length - 1;
+  let s = steps[i], left = d - V.dist, t = tNow;
+  if (left <= 0) return { g: stepGrade(s), t: tNow };
+  let tLeft = Math.max(0, s.start + s.dEst - tNow), v = spd(s);      // velocità dai watt dello step (in ERG sono quelli): quella del momento sbaglia subito dopo un cambio di step
+  for (;;) { const run = tLeft * v; if (left <= run || i >= steps.length - 1) return { g: stepGrade(s), t: t + left / v }; left -= run; t += tLeft; i++; s = steps[i]; tLeft = s.dEst; v = spd(s); }
+}
+/** fissa le celle fino alla distanza d: pendenza (cambia al massimo di 0,4 punti ogni 4 m: niente gradini) e ambienti */
+function wkFreeze(d) {
+  const need = Math.floor((d - WK.d0) / WK_CELL) + 1;
+  for (let n = WK.g.length; n <= need; n++) {
+    const x = WK.d0 + n * WK_CELL, p = wkPredict(x + WK_CELL / 2);
+    WK.tx.push(p.t); WK.g.push(n ? WK.g[n - 1] + clamp(p.g - WK.g[n - 1], -0.4, 0.4) : p.g); wkScanEnv(x, p.g);
+  }
+}
+function wkScanEnv(x, g) {
+  const S = WK.segs, cls = envClass(g);
+  if (!S.length) { const start = cls === 'country' || !cls ? 'city' : cls; S.push({ d0: x, env: start }); return; }      // in piano si parte dal paese
+  const cur = S[S.length - 1], len = x - cur.d0; let next = null;
+  // un paese solo se la salita non comincia subito dopo (sennò le Prealpi arriverebbero 650 m tardi); se la salita comincia in paese, il paese finisce presto
+  const cityOk = () => { if (x - WK.lastCityEnd < CITY_GAP) return false; for (let o = 100; o <= CITY_LEN + 300; o += 100) { const c = envClass(wkPredict(x + o).g); if (c === 'hills' || c === 'mountains') return false; } return true; };
+  if (cur.env === 'city') { if (len >= CITY_LEN || (cls === 'hills' || cls === 'mountains') && len >= 250) next = cls && cls !== 'country' ? cls : 'country'; }
+  else if (cls && cls !== cur.env && len >= ENV_MIN) next = cls === 'country' && cityOk() ? 'city' : cls;
+  else if (cur.env === 'country' && cls === 'country' && len >= ENV_MIN * 1.6 && cityOk()) next = 'city';
+  if (next && next !== cur.env) { if (cur.env === 'city') WK.lastCityEnd = x; S.push({ d0: x, env: next }); }
+}
+/** pendenza della strada generata (%) alla distanza d */
+export function wkGrade(d) { wkFreeze(d); return WK.g[clamp(Math.floor((d - WK.d0) / WK_CELL), 0, WK.g.length - 1)]; }
+/** ambiente della strada generata alla distanza d */
+export function wkEnv(d) {
+  wkFreeze(d); const S = WK.segs; let lo = 0, hi = S.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S[m].d0 <= d) lo = m; else hi = m - 1; }
+  return S[lo].env;
+}
+/** riprevisione: da «at» (inizio di un pezzo di mondo) in poi pendenze e ambienti si rifanno; prima restano */
+function wkTruncate(at) {
+  const k = Math.max(1, Math.round((at - WK.d0) / WK_CELL)); if (k >= WK.g.length) return;
+  WK.g.length = k; WK.tx.length = k;
+  while (WK.segs.length > 1 && WK.segs[WK.segs.length - 1].d0 >= at) WK.segs.pop();
+  WK.lastCityEnd = -1e9; for (let i = 1; i < WK.segs.length; i++) if (WK.segs[i - 1].env === 'city') WK.lastCityEnd = WK.segs[i].d0;
+  WK.cut = WK.d0 + k * WK_CELL; WK.cutGen++; WK.syncFrom = WK.cut;
+}
+/** ogni fotogramma: se dove sei la strada era prevista per un altro momento del piano (più di 25 s), si riprevede dal prossimo pezzo di mondo */
+export function wkSync() {
+  if (!wkOn() || !V.running || !(V.speed > 1.5) || V.dist < WK.syncFrom) return;
+  const i = Math.floor((V.dist - WK.d0) / WK_CELL), te = WK.tx[i]; if (te == null) return;
+  if (Math.abs(clamp(V.prog || 0, 0, 1) * TOTAL - te) > WK_SYNC) wkTruncate((Math.floor(V.dist / CHUNK) + 1) * CHUNK);
+}
+/** ambiente alla distanza assoluta z (m): dal percorso reale se c'e', dal workout, altrimenti il giro dei 4 ambienti */
+const envOf = z => ROUTE ? ROUTE.env(z) : wkOn() ? wkEnv(z) : envAt(z);
+/** ambiente alla distanza assoluta d, compreso quello scelto a mano */
+export const envD = d => V.theme !== 'auto' ? V.theme : envOf(d);
 const tk = k => TH[k] || TH.country;
 function palette() {
   if (V.theme !== 'auto') { V.env = V.theme; return tk(V.theme); }
-  if (ROUTE) {                                    // sfumatura sui ±60 m attorno a te
-    const here = ROUTE.env(V.dist); let other = here, cnt = 0;
-    for (let o = -60; o <= 60; o += 20) { const e = ROUTE.env(V.dist + o); if (e !== here) { other = e; cnt++; } }
+  if (ROUTE || wkOn()) {                          // sfumatura sui ±60 m attorno a te (percorso vero o strada del workout)
+    const here = envOf(V.dist); let other = here, cnt = 0;
+    for (let o = -60; o <= 60; o += 20) { const e = envOf(V.dist + o); if (e !== here) { other = e; cnt++; } }
     V.env = here; if (!cnt) return tk(here);
     const out = { obj: cnt > 3 ? tk(other).obj : tk(here).obj }; for (const key of COLKEYS) out[key] = mixc(tk(here)[key], tk(other)[key], cnt / 7);
     return out;
@@ -304,7 +377,7 @@ function collect(cxAt, rh, H) {
   for (const o of statics) {
     const dz = (((o.z - V.dist) % TRACK) + TRACK) % TRACK; if (dz < 6 || dz > 230) continue;
     const p = pOf(dz); if (p <= 0.01 || p >= 1.7) continue;
-    let type = o.type; if (V.theme !== 'auto') type = remap(o, V.theme); else if (ROUTE) type = remap(o, ROUTE.env(V.dist + dz));
+    let type = o.type; if (V.theme !== 'auto') type = remap(o, V.theme); else if (ROUTE || wkOn()) type = remap(o, envOf(V.dist + dz));
     push(dz, () => { const yb = H + p * (180 - H), w = (3 + p * 26) * ZM, x = cxAt(p) + o.side * (rh(p) + 1 + p * 8 + 8 + o.off * p * ZM + w * .6); if (x < -60 || x > 380) return; drawObj({ ...o, type }, p, x, yb, null); });
   }
   for (const m of movers) {
@@ -318,7 +391,7 @@ function collect(cxAt, rh, H) {
     } else if (m.type === 'car' && m.front && dz < 40 && dz > 12 && !(m.hk > V.time - 90) && hsh(m.k * 5 + Math.floor(V.time / 90)) < 0.2) { m.hk = V.time; m.honkUntil = V.time + 1.2; V.events.push({ type: 'honk', pan: -0.5, variant: m.k + 1 }); }
     if (dz < 5 || dz > 230) continue;
     const p = pOf(dz); if (p <= 0.01 || p >= 2) continue;
-    const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + dz) : envAt(zabs)) : V.theme;
+    const th = envD(V.dist + dz);
     if (m.type === 'tractor' && th !== 'country') continue;
     if (m.type === 'ped' && th === 'mountains' && m.k % 3) continue;
     push(dz, () => {
@@ -351,14 +424,14 @@ function collect(cxAt, rh, H) {
   for (const x of crossers) {
     if (hiddenAt(x.zc)) continue;
     const dz = (((x.zc - V.dist) % TRACK) + TRACK) % TRACK; if (dz < 8 || dz > 200) continue;
-    const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + dz) : envAt(x.zc)) : V.theme; if (th === 'mountains') continue;
+    const th = envD(V.dist + dz); if (th === 'mountains') continue;
     const p = pOf(dz); if (p <= 0.01) continue;
     const u = crosserU(x);
     push(dz - 0.5, () => { const yb = H + p * (180 - H), px = cxAt(p) + u * rh(p) * 1.2; if (px > -80 && px < 400) drawCarSide(p, px, yb, '#' + (hex(x.col).map(v => v.toString(16).padStart(2, '0')).join('')), x.vx > 0); });
   }
   for (const jn of junctions) {                    // semafori, stop e precedenze a bordo strada
     const dz = (((jn.zc - 8 - V.dist) % TRACK) + TRACK) % TRACK; if (dz < 3 || dz > 200) continue;
-    const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + dz) : envAt(jn.zc)) : V.theme; if (th === 'mountains') continue;
+    const th = envD(V.dist + dz); if (th === 'mountains') continue;
     const p = pOf(dz); if (p <= 0.01) continue;
     push(dz, () => { const yb = H + p * (180 - H), rwid = rh(p), cx = cxAt(p); drawStopLine(p, cx, yb, rwid); drawJunction(jn, p, cx + rwid * 1.18, yb); });
   }
@@ -373,7 +446,7 @@ function collect(cxAt, rh, H) {
   const asph = palette().road1;
   for (const f of features) {
     const rel = wrapD(f.zc - V.dist); if (rel < -30 || rel > 215) continue;
-    const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + rel) : envAt(f.zc)) : V.theme; if (th === 'mountains') continue;
+    const th = envD(V.dist + rel); if (th === 'mountains') continue;
     if (f.type === 'round') {
       disc(f.zc, RING_X, 9.8, asph, 14); gs(f.zc - 4, f.zc + 4, 9, 45, asph); gs(f.zc - 4, f.zc + 4, -45, -9, asph);
       disc(f.zc, RING_X, 1.9, '#d2d2da', 6); disc(f.zc, RING_X, 1.55, '#4f9a45', 6);
@@ -386,7 +459,7 @@ function collect(cxAt, rh, H) {
   for (const c of autos) {
     if (!c.vis || hiddenAt(c.z)) continue;
     const dz = (((c.z - V.dist) % TRACK) + TRACK) % TRACK; if (dz < 5 || dz > 215) continue;
-    const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + dz) : envAt(c.f.zc)) : V.theme; if (th === 'mountains') continue;
+    const th = envD(V.dist + dz); if (th === 'mountains') continue;
     const p = pOf(dz); if (p <= 0.01) continue;
     push(dz - 0.4, () => {
       const yb = H + p * (180 - H), x = cxAt(p) + c.m / RH * rh(p); if (x < -80 || x > 400) return; const ch = Math.cos(c.h);
@@ -414,7 +487,7 @@ export function crosserU(x) { return x.u; }
 /* ---------- incroci: semafori, stop, precedenze. In allenamento il ciclista ha sempre la precedenza (il semaforo gli si fa trovare verde, le auto aspettano); nel gioco valgono le regole ---------- */
 const LINE = -1.55, LIGHT_P = 40;
 /** quando il ciclista è in un tratto di montagna gli incroci non si vedono e non contano */
-export function junctionOn(jn) { const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + jn.rel) : envAt(jn.zc)) : V.theme; return th !== 'mountains'; }
+export function junctionOn(jn) { const th = envD(V.dist + jn.rel); return th !== 'mountains'; }
 /** stato del semaforo: {main: per chi pedala, cross: per le auto che attraversano}; null se l'incrocio non ha semaforo */
 export function lightOf(jn) {
   if (jn.kind !== 'light') return null;
@@ -451,7 +524,7 @@ function stepCrosser(x, dt) {
   x.u = d * Math.max(p, Math.min(np, lim));
 }
 /* ---------- rotonde e immissioni: come girano e si fermano le auto ---------- */
-function featureOn(f) { const th = V.theme === 'auto' ? (ROUTE ? ROUTE.env(V.dist + f.rel) : envAt(f.zc)) : V.theme; return th !== 'mountains'; }
+function featureOn(f) { const th = envD(V.dist + f.rel); return th !== 'mountains'; }
 const normA = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a <= -Math.PI ? a + 2 * Math.PI : a; };
 /** bordi dell'isola della rotonda (m, + a destra): centro -0,95, raggio 1,52. Chi va nel mio senso passa a destra, chi viene contromano a sinistra */
 const ISLE = { l: -2.47, r: 0.57 };
@@ -563,14 +636,14 @@ export function resetTraffic() {
   AGENTS.forEach((a, i) => back(a, AGENT0[i])); autos.forEach((c, i) => back(c, AUTO0[i])); crossers.forEach((c, i) => back(c, CROSS0[i])); junctions.forEach((j, i) => back(j, JN0[i])); back(RIDER, RIDER0);
 }
 /** ambiente e pendenza (nel verso di marcia di chi è lì) alla distanza rel dal ciclista */
-const envRel = (rel, s) => V.theme !== 'auto' ? V.theme : ROUTE ? ROUTE.env(V.dist + rel) : envAt(s);
+const envRel = rel => envD(V.dist + rel);      // distanza assoluta: il giro dei 4 ambienti ha lo stesso periodo del giro del traffico (3600 m), il workout no
 const gradeRel = rel => ROUTE && ROUTE.gradeAt ? ROUTE.gradeAt(V.dist + rel) : V.slope;
 const CAR_V0 = { city: 13.5, country: 19, hills: 16.5, mountains: 14.5 };      // m/s: 49, 68, 59, 52 km/h (strada di paese, provinciale, collina, montagna)
 const TCTX = {
   active(a) {
     if (a.ramp) return a.ramp.st === 'free' && !hiddenAt(a.s);
     if (hiddenAt(a.s)) return false;
-    if (a.type === 'tractor' && envRel(wrapD(a.s - V.dist), a.s) !== 'country') return false;
+    if (a.type === 'tractor' && envRel(wrapD(a.s - V.dist)) !== 'country') return false;
     if (!a.active) {                                   // ricompare solo dove c'è posto (mai dentro un altro o addosso al ciclista)
       const hx = a.dir * (HOME[a.type] + (a.xo || 0));
       for (const b of AGENTS) if (b !== a && b.active && Math.abs(wrapD(b.s - a.s)) < a.hl + b.hl + 6 && Math.abs(b.x - hx) < a.hw + b.hw + 1) return false;
@@ -580,7 +653,7 @@ const TCTX = {
     return true;
   },
   desired(a) {
-    const rel = wrapD(a.s - V.dist), th = envRel(rel, a.s), g = gradeRel(rel) * a.dir;
+    const rel = wrapD(a.s - V.dist), th = envRel(rel), g = gradeRel(rel) * a.dir;
     let v = a.type === 'car' ? CAR_V0[th] * a.pers : a.type === 'tractor' ? Math.max(3, 7.2 * a.pers - 0.3 * Math.max(0, g)) : Math.min(15, Math.max(2.5, speedFor(a.P || 160, g, 1 - (a.draft || 0))));
     for (const f of features) if (f.type === 'round' && featureOn(f) && Math.abs(wrapD(a.s - f.zc)) < 45) v = Math.min(v, a.type === 'car' ? 8.5 : 7.5);      // in rotonda si rallenta
     return v;
@@ -707,6 +780,7 @@ function updatePose(dt) {
 export function trafficState() { return { boxes: roadBoxes(), agents: AGENTS, rider: RIDER, ctx: TCTX, L: TRACK }; }
 export const HOP_T = 0.42, HOP_H = 0.2;      // salto vero (dic 2026, Elia): 20 cm, 0,42 s in aria (prima quasi 1 m)
 export function updateWorld(dt) {
+  wkSync();
   if (V._ld == null || Math.abs(V.dist - V._ld) > 15) clearStart(V.dist);        // primo fotogramma o salto di posizione (partenza, ripartenza dal checkpoint, nuovo percorso)
   V._ld = V.dist; if (V.clearAt != null && V.dist - V.clearAt > CLEAR_AHEAD + 15) V.clearAt = null;
   for (const jn of junctions) jn.rel = wrapD(jn.zc - V.dist);

@@ -135,7 +135,7 @@ function loadPlanText(text, persist = true, internal = false) {
 const autoPauseFor = noErg => S.autoPause ? (noErg ? 5 : 60) : 1e9;
 const newSession = (plan, ftp, extra = {}) => new Session(plan, ftp, { autoPauseSec: autoPauseFor(extra.noErg), waitStart: A.mode !== 'keys', ...extra });
 function setSession(sess, p) {
-  A.session = sess; G.setProfile(p, A.ftp, speedFor);
+  A.session = sess; G.setWorkoutTerrain(A.mode === 'plan' || A.mode === 'test'); G.setProfile(p, A.ftp, speedFor);      // strada 3D e ambienti seguono il workout (patch «mondo»); gioco e pedalata libera no
   D.log('session.new', { id: p.id, title: p.title, type: p.type, steps: p.steps.length, total: p.total, ftp: A.ftp, mode: A.mode });
   A.gain = 0; A.log = []; $('log').innerHTML = ''; A.doneShown = false; A.pg = []; coach.reset();
   syncTrainerFtp();

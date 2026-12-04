@@ -9,8 +9,9 @@ const BACK = 120;                     // metri dietro lo zero già disponibili
 
 export class Path {
   /** route: oggetto Route (js/route.js) oppure null per il mondo generato */
-  constructor(route = null) {
-    this.route = route; this.X = []; this.Z = []; this.Y = []; this.n = 0; this.len = route ? route.len : Infinity;
+  /** gradeFn (solo mondo generato, patch «mondo»): pendenza in % alla distanza d; se c'è, la quota segue lei invece delle colline decorative */
+  constructor(route = null, gradeFn = null) {
+    this.route = route; this.gradeFn = route ? null : gradeFn; this.X = []; this.Z = []; this.Y = []; this.n = 0; this.len = route ? route.len : Infinity;
     if (route) this._fromRoute(); else this._start();
   }
   /* ----- percorso reale ----- */
@@ -39,17 +40,23 @@ export class Path {
   static heading(d) { return 0.9 * Math.sin(d * 0.0035) + 0.5 * Math.sin(d * 0.0097 + 1); }
   static elevation(d) { return 8 + 7 * Math.sin(d * 0.006) + 3.5 * Math.sin(d * 0.017 + 2); }
   _start() { // punto a d = -BACK, poi si integra in avanti
-    this.d0 = -BACK; this.X = [0]; this.Z = [-BACK]; this.Y = [Path.elevation(this.d0)]; this.n = 1;
+    this.d0 = -BACK; this.X = [0]; this.Z = [-BACK]; this.Y = [this.gradeFn ? 0 : Path.elevation(this.d0)]; this.n = 1;
     this._extend(2000);
   }
   _extend(toD) {
     while (this.d0 + (this.n - 1) * STEP < toD) {
       const d = this.d0 + (this.n - 1) * STEP, h = Path.heading(d + STEP / 2), i = this.n - 1;
-      this.X.push(this.X[i] + Math.sin(h) * STEP); this.Z.push(this.Z[i] + Math.cos(h) * STEP); this.Y.push(Path.elevation(d + STEP)); this.n++;
+      this.X.push(this.X[i] + Math.sin(h) * STEP); this.Z.push(this.Z[i] + Math.cos(h) * STEP); if (!this.gradeFn) this.Y.push(Path.elevation(d + STEP)); this.n++;
     }
   }
+  /** quota dal workout: si calcola solo fin dove serve (la pendenza davanti è una previsione: più tardi si chiede, più è giusta) e poi non cambia più */
+  _extendY(toD) {
+    const Y = this.Y; while (this.d0 + (Y.length - 1) * STEP < toD) { const d = this.d0 + (Y.length - 1) * STEP; Y.push(Y[Y.length - 1] + this.gradeFn(d + STEP / 2) / 100 * STEP); }
+  }
+  /** riprevisione (patch «mondo»): la quota dopo la distanza d si rifà con le pendenze nuove; fino a d resta quella di prima (lì il mondo è già costruito) */
+  cutY(d) { if (!this.gradeFn) return; const k = Math.max(1, Math.floor((d - this.d0) / STEP + 1e-6) + 1); if (this.Y.length > k) this.Y.length = k; }
   _genPos(d) {
-    this._extend(d + 300);
+    this._extend(d + 300); if (this.gradeFn) this._extendY(Math.max(d, this.d0) + STEP);
     const x = (d - this.d0) / STEP, i = clamp(Math.floor(x), 0, this.n - 2), t = x - i;
     return [this.X[i] + (this.X[i + 1] - this.X[i]) * t, this.Y[i] + (this.Y[i + 1] - this.Y[i]) * t, this.Z[i] + (this.Z[i + 1] - this.Z[i]) * t];
   }

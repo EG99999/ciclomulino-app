@@ -11,8 +11,13 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const hsh = n => { n = Math.imul(n ^ (n >>> 15), 2246822519); n = Math.imul(n ^ (n >>> 13), 3266489917); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
+/* quanto è mosso il terreno alla distanza d (patch «mondo», dic 2026): 1 = come lo stile; in pianura e nei paesi quasi piatto, in Prealpi di più.
+   Lo imposta il renderer 3D (world3d: dall'ambiente); senza (test, 2D) vale 1. Passa da qui OGNI quota del terreno (mesh, groundH, strade laterali, scenario, persone, mezzi). */
+let KF = null;
+export function setTerrainK(f) { KF = f || null; }
 /** quota del terreno rispetto alla strada a lat metri dal centro (0 vicino alla strada) */
 export function terrainH(d, lat, amp, quant = 0) {
+  if (KF) amp *= KF(d);
   const a = Math.abs(lat); let h = amp * smooth(6, 45, a) * (0.55 * Math.sin(d * 0.011 + lat * 0.05) + 0.36 * Math.sin(d * 0.027 - lat * 0.08 + 2) + 0.2);
   if (quant) h = Math.round(h / quant) * quant; return h;
 }

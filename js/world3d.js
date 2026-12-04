@@ -4,11 +4,13 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, hsh, terrainH, groundH, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings } from './layout3d.js';
 import * as M from './models3d.js';
 
 const V = G.V;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/** terreno mosso per ambiente (patch «mondo»): pianura e paese quasi piatti, Franciacorta come prima, Prealpi più ripide */
+const TERR_K = { country: 0.12, city: 0.04, hills: 1, mountains: 1.5 };
 const GROUND = { country: [0x5aa844, 0x4e9a3a], hills: [0xb9c25a, 0xa3b04a], mountains: [0x5f8f5f, 0x547f55], city: [0x4a4a5c, 0x424254] };
 export const STYLES = {
   voxel: { name: 'Voxel', px: 4, levels: 7, dither: 0.0, blur: 0, bloom: 0, vig: 0.25, grain: 0, top: 0x5aa6ea, bottom: 0xd6efff, fog: [0xd6efff, 70, 280], W: 90, amp: 9, quant: 1.5, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdff0ff, 0x6b8a4a, 0.9], sun: [0xfff2d0, 0.85], sprite: false, mountains: true, flat: true, view: 260 },
@@ -32,7 +34,7 @@ export class World3D {
       this.hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 0.8); this.sun = new THREE.DirectionalLight(0xffffff, 0.9); this.scene.add(this.hemi, this.sun, this.sun.target);
       this._sky(); this._post(); this.world = new THREE.Group(); this.scene.add(this.world); this.actors = new THREE.Group(); this.scene.add(this.actors);
       this.chunks = new Map(); this.path = new Path(null); this.route = null; this.sprites = null; this.movObj = new Map(); this.cross = new Map(); this.birds = [];
-      this.camPos = new THREE.Vector3(); this.camInit = false; this.tick = 0; this.sig = ''; this.ok = true;
+      this.camPos = new THREE.Vector3(); this.camInit = false; this.tick = 0; this.sig = ''; this._kc = new Map(); setTerrainK(d => this._kAt(d)); this.ok = true;
       canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.fail(new Error('contesto WebGL perso')); });
     } catch (e) { this.err = e; this.ok = false; }
   }
@@ -79,8 +81,25 @@ void main(){
     this.canvas.style.imageRendering = px > 1 ? 'pixelated' : 'auto';
   }
   setQuality(q) { this.quality = q; if (this.ok) this.resize(); }
-  setRoute(route) { this.route = route; if (!this.ok) return; this.path = new Path(route); this.clearWorld(); }
-  envOf(d) { return V.theme !== 'auto' ? V.theme : this.route ? this.route.env(d) : G.envAt(d); }
+  setRoute(route) { this.route = route; if (!this.ok) return; this.path = new Path(route); this._pathKind = route ? 'route' : 'gen'; this._wsig = null; this._kc.clear(); this.clearWorld(); }
+  envOf(d) { return G.envD(d); }
+  /** quanto è mosso il terreno (moltiplica l'ampiezza dello stile): media dell'ambiente sui ±60 m, così i passaggi sono dolci (patch «mondo») */
+  _kAt(d) {
+    const key = Math.round(d * 100); let k = this._kc.get(key); if (k != null) return k;
+    k = 0; for (let o = -60; o <= 60; o += 20) k += TERR_K[this.envOf(d + o)] ?? 1; k /= 7; this._kc.set(key, k); return k;
+  }
+  /** strada del workout (scene.js wkGen/wkCut): tracciato nuovo a ogni seduta; dopo una riprevisione si rifanno i pezzi di mondo da lì in avanti.
+   *  Cambio di ambiente a mano, di percorso o di strada: la cache del terreno si svuota e il mondo si rifà (sennò persone e mezzi galleggerebbero). */
+  _syncWorld() {
+    const wk = !this.route && G.wkOn(), sig = [V.theme, this.route ? this.route.id || this.route.name : '-', wk ? G.wkGen() : 'no'].join('|');
+    if (sig !== this._wsig) {
+      this._wsig = sig; this._kc.clear();
+      const want = wk ? 'wk' + G.wkGen() : 'gen'; if (!this.route && want !== this._pathKind) { this._pathKind = want; this.path = new Path(null, wk ? d => G.wkGrade(d) : null); this._cutGen = G.wkCut().gen; }
+      this.clearWorld(); return;
+    }
+    if (!wk) return; const c = G.wkCut(); if (c.gen === this._cutGen) return; this._cutGen = c.gen; this._kc.clear(); this.path.cutY(c.at);
+    for (const [k, old] of this.chunks) if (k * CH >= c.at - 1e-6) { this.chunks.set(k, this._buildChunk(k)); this._dispose(old); }      // prima il nuovo, poi via il vecchio: la strada non sparisce mai
+  }
   setStyle(key) {
     if (!this.ok) return; this.key = STYLES[key] ? key : 'voxel'; const st = this.style = STYLES[this.key];
     this.scene.background = new THREE.Color(st.bg || st.bottom); this.scene.fog = st.fog ? new THREE.Fog(st.fog[0], st.fog[1], st.fog[2]) : null;
@@ -265,7 +284,7 @@ void main(){
       // sulle strisce: guarda dove va (dall'altra parte della strada), le gambe si muovono solo mentre attraversa
       for (const p of G.crossPeds) if (p.st !== 'gone' && G.junctionOn(p.jn)) put('x' + p.k, p.sh, false, p.zc, p.x, p.from * Math.PI / 2, p.st === 'cross');
       for (const q of G.idlers) {
-        if (this.envOf(q.z) !== q.th && q.kind === 'bar') continue;
+        if (q.kind === 'bar' && this.envOf(dist + ((q.z - dist + T / 2) % T + T) % T - T / 2) !== 'city') continue;      // il bar solo in paese (distanza vera, non quella del giro)
         for (let i = 0; i < q.n; i++) {
           const dz = (i - (q.n - 1) / 2) * (q.kind === 'bar' ? 0.9 : 0.7), face = q.kind === 'bus' ? -q.side * Math.PI / 2 : i % 2 ? Math.PI : 0;     // alla fermata guardano la strada, gli altri si guardano
           put('i' + q.k + '_' + i, q.sh[i], q.kind === 'dog' && i === 0, q.z + dz, q.side * (PED_LAT + 0.35), face, false);
@@ -420,7 +439,7 @@ void main(){
   /* ---------- un fotogramma ---------- */
   draw() {
     if (!this.ok) return; const dt = clamp(V.time - (this._lt ?? V.time), 0, 0.2); this._lt = V.time; this.tick++;
-    G.trafficTick(); V.env = this.envOf(V.dist);
+    G.trafficTick(); this._syncWorld(); V.env = this.envOf(V.dist);
     this._ensureChunks();
     if (!this.rider || this.sig !== this._riderSig() && (this.tick % 10 === 0)) this._buildRider();
     const st = this.style, P = this.path, dist = V.dist, f = P.frame(dist, 0), lat = V.lat * 0.7 * ROAD_HALF;
