@@ -13,7 +13,8 @@ export const ERG_CFG = {
   stepRampSec: 8,     // rampa a ogni cambio step
   minLoadW: 50,       // carico minimo in pausa (come "rest" del coach)
   releasePct: 0.5, releaseSec: 5, releaseW: 80, releaseMinW: 120, releaseGraceSec: 10, releaseInSec: 3,
-  restoreRpm: 85, restoreSec: 3
+  restoreRpm: 85, restoreSec: 3,
+  restoreDelaySec: 10     // dopo lo stacco la cadenza non conta per 10 s: scendendo da 300 a 80 W le gambe girano veloci da sole e l'ERG tornerebbe subito
 };
 
 export class Erg {
@@ -23,10 +24,10 @@ export class Erg {
   }
   reset() {
     this.L = 1; this.Lt = 1; this.reduced = false; this.lowT = 0; this.highT = 0;
-    this.released = false; this.R = 0; this.relT = 0; this.resT = 0; this.sinceRestore = 1e9;
+    this.released = false; this.R = 0; this.relT = 0; this.resT = 0; this.sinceRestore = 1e9; this.sinceRelease = 0;
   }
   /** ripartenza dopo una pausa: lo stacco non vale più */
-  clearRelease() { this.released = false; this.R = 0; this.relT = 0; this.resT = 0; }
+  clearRelease() { this.released = false; this.R = 0; this.relT = 0; this.resT = 0; this.sinceRelease = 0; }
   /**
    * Avanza di dt secondi. `active` = seduta in corso (non in pausa, trainer connesso).
    * p (facoltativo) = { power, cmdW (carico comandato senza stacco), sinceChange (s dall'ultimo cambio step o ripartenza) } per lo stacco.
@@ -44,9 +45,10 @@ export class Erg {
         if (!this.released) {
           const low = p.cmdW > c.releaseMinW && p.sinceChange >= c.releaseGraceSec && this.sinceRestore >= c.rampSec && p.power < c.releasePct * p.cmdW;
           this.relT = low ? this.relT + dt : 0;
-          if (this.relT >= c.releaseSec) { this.released = true; this.relT = 0; this.resT = 0; ev.push('release'); }
+          if (this.relT >= c.releaseSec) { this.released = true; this.relT = 0; this.resT = 0; this.sinceRelease = 0; ev.push('release'); }
         } else {
-          this.resT = cadence > c.restoreRpm ? this.resT + dt : 0;        // con la cadenza assente (NaN) non torna da solo: resta il tasto Invio
+          this.sinceRelease += dt;
+          this.resT = cadence > c.restoreRpm && this.sinceRelease >= c.restoreDelaySec ? this.resT + dt : 0;        // con la cadenza assente (NaN) non torna da solo: resta il tasto Invio
           if (this.resT >= c.restoreSec) this.unrelease(ev);
         }
       }

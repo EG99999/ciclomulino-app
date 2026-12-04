@@ -473,7 +473,7 @@ addEventListener('keydown', e => {
     if (e.code === 'Space') { e.preventDefault(); toggleGo(); }
     if (e.code === 'ArrowRight') A.session && A.session.skip();
     // Tab: step successivo, Shift+Tab: step precedente (solo con il menu chiuso: lì Tab serve a muoversi tra i pulsanti)
-    if (e.code === 'Tab' && $('menu').hidden && A.session) { e.preventDefault(); if (!e.repeat) { if (e.shiftKey) A.session.back(); else A.session.skip(); } }
+    if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && $('menu').hidden && A.session) { e.preventDefault(); if (!e.repeat) { if (e.shiftKey) A.session.back(); else A.session.skip(); } }
     // Invio durante lo stacco: l'ERG torna subito al carico dello step
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && A.session && A.session.erg.released) { e.preventDefault(); if (!e.repeat) A.session.restoreErg(); }
   }
@@ -801,7 +801,7 @@ function dbgTick() {
   if (s) {
     const e = s.erg;
     d.s = { t: D.round(s.t, 2), i: s.idx, st: D.round(s.stepT, 2), dist: D.round(s.dist, 1), v: D.round(s.speed, 2), gr: D.round(s.grade, 2), on: s.started ? 1 : 0, pau: s.paused ? s.pauseReason : null, done: s.done ? s.doneReason : null,
-      tgt: s.targetW, base: D.round(s.base, 1), L: D.round(e.L, 3), Lt: e.Lt, red: e.reduced ? 1 : 0, lowT: D.round(e.lowT, 2), highT: D.round(e.highT, 2), bias: s.bias, a3: Math.round(s.avg3), aS: Math.round(s.avgStep), kj: D.round(s.kj, 1), rec: s.records.length };
+      tgt: s.targetW, base: D.round(s.base, 1), L: D.round(e.L, 3), Lt: e.Lt, red: e.reduced ? 1 : 0, rel: e.released ? 1 : 0, R: D.round(e.R, 2), relT: D.round(e.relT, 2), resT: D.round(e.resT, 2), lowT: D.round(e.lowT, 2), highT: D.round(e.highT, 2), bias: s.bias, a3: Math.round(s.avg3), aS: Math.round(s.avgStep), kj: D.round(s.kj, 1), rec: s.records.length };
   }
   d.g = { env: V.env, cam: V.cam, lat: D.round(V.lat, 2), slope: D.round(V.slope, 2), gain: D.round(A.gain, 1), game: A.game ? { lives: A.game.lives, over: A.game.over } : null };
   if (performance.memory) d.heap = Math.round(performance.memory.usedJSHeapSize / 1e6);

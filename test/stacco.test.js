@@ -29,10 +29,16 @@ test('stacco: non scatta nei primi 10 s di uno step (il carico sta salendo) né 
   const r = mk(), ev2 = []; run(r, 30, { power: 40, cad: 60 }, ev2); assert.ok(!ev2.some(e => e.type === 'release'), 'riscaldamento a 100-120 W (carico ≤ 120 W): niente stacco');
 });
 
+test('stacco: subito dopo lo stacco le gambe che girano veloci da sole non riattivano l\'ERG (10 s di respiro)', () => {
+  const s = mk(); run(s, 5, { power: 110, cad: 90 }); toHard(s); const ev = [];
+  run(s, 12, { power: 300, cad: 90 }); run(s, 6, { power: 100, cad: 60 }, ev); assert.ok(ev.some(e => e.type === 'release'));
+  run(s, 8, { power: 80, cad: 95 }, ev); assert.ok(!ev.some(e => e.type === 'unrelease'), '95 rpm nei primi secondi: resta staccato');
+});
+
 test('stacco: torna al carico dello step con più di 85 rpm per 3 s, risalendo in circa 10 s, e non si ristacca subito', () => {
   const s = mk(); run(s, 5, { power: 110, cad: 90 }); toHard(s); const ev = [];
   run(s, 12, { power: 300, cad: 90 }); run(s, 6, { power: 100, cad: 60 }, ev); assert.ok(ev.some(e => e.type === 'release'));
-  run(s, 5, { power: 80, cad: 80 }, ev); assert.ok(!ev.some(e => e.type === 'unrelease'), '80 rpm non bastano');
+  run(s, 12, { power: 80, cad: 80 }, ev); assert.ok(!ev.some(e => e.type === 'unrelease'), '80 rpm non bastano');
   run(s, 2.75, { power: 80, cad: 90 }, ev); assert.ok(!ev.some(e => e.type === 'unrelease'));
   run(s, 0.5, { power: 80, cad: 90 }, ev); assert.ok(ev.some(e => e.type === 'unrelease'), '3 s sopra 85 rpm: torna');
   run(s, 5, { power: 150, cad: 90 }); assert.ok(s.targetW > 150 && s.targetW < 300, 'a metà rampa: ' + s.targetW);
