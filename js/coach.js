@@ -44,7 +44,9 @@ export class Coach {
       case 'reduce': this.say(pick(POOL.reduce, this.rnd), 'warn'); break;
       case 'restore': this.say(pick(POOL.restore, this.rnd), 'good'); break;
       case 'pause': this.say(e.reason === 'auto' ? (e.needW ? 'Ti sei fermato: pausa. Pedala libero e riattivo l\'ERG quando tieni ' + e.needW + ' W per 3 secondi.' : 'Ti sei fermato: pausa automatica. Riparti e riprendo.') : e.reason === 'trainer' ? 'Trainer scollegato: seduta in pausa.' : 'Pausa. Carico minimo.', 'info'); break;
-      case 'resume': this.say(e.reason === 'auto' ? 'ERG riattivato: si riparte!' : 'Si riparte! Rampa di 8 secondi.', 'good'); break;
+      case 'resume': this.say(e.reason === 'auto' ? 'ERG riattivato: si riparte!' : e.reason === 'attesa' ? 'Si parte!' : 'Si riparte! Rampa di 8 secondi.', 'good'); break;
+      case 'release': this.say('Fiato: ERG a 80 W, la seduta continua. Quando sei pronto alza la cadenza sopra 85 rpm.', 'warn'); break;
+      case 'unrelease': this.say('Di nuovo al carico dello step.', 'good'); break;
       case 'finish': this.say(e.reason === 'stopped' ? 'Seduta terminata. Scarica il .FIT.' : 'Seduta completata! Grande lavoro' + (this.name ? ', ' + this.name : '') + '.', 'good'); break;
       case 'hit': this.say(pick(POOL.hit, this.rnd), 'warn'); break;
       case 'jump': this.say(pick(POOL.jump, this.rnd), 'good'); break;

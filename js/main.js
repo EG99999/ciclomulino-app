@@ -131,7 +131,9 @@ function loadPlanText(text, persist = true, internal = false) {
   toast(`Piano caricato: ${r.sessions.length} sedute · FTP ${r.ftp} W`);
   return true;
 }
-const newSession = (plan, ftp, extra = {}) => new Session(plan, ftp, { autoPauseSec: S.autoPause ? 5 : 1e9, ...extra });
+// pausa automatica da fermo: 60 s con l'ERG (prima scatta lo stacco a 80 W e la seduta continua), 5 s senza; AVVIA aspetta che si pedali (tranne il gioco con la tastiera)
+const autoPauseFor = noErg => S.autoPause ? (noErg ? 5 : 60) : 1e9;
+const newSession = (plan, ftp, extra = {}) => new Session(plan, ftp, { autoPauseSec: autoPauseFor(extra.noErg), waitStart: A.mode !== 'keys', ...extra });
 function setSession(sess, p) {
   A.session = sess; G.setProfile(p, A.ftp, speedFor);
   D.log('session.new', { id: p.id, title: p.title, type: p.type, steps: p.steps.length, total: p.total, ftp: A.ftp, mode: A.mode });
@@ -467,7 +469,14 @@ addEventListener('keydown', e => {
   { const sty = { Digit1: 'voxel', Digit2: 'ps1', Digit3: 'iso', Digit4: 'hd2d' }[e.code]; if (sty && A.screen === 'ride') { S.style = sty; saveS(); applySettings(); toast('Stile: ' + sty); return; } }
   if (e.code === 'KeyC') ccNext();
   if (e.code === 'KeyM') $('btnMenu').click(); if (e.code === 'KeyF') $('btnFull').click(); if (e.code === 'KeyV') $('btnCam').click(); if (e.code === 'KeyN') toggleSound();
-  if (A.mode !== 'keys') { if (e.code === 'Space') { e.preventDefault(); toggleGo(); } if (e.code === 'ArrowRight') A.session && A.session.skip(); }
+  if (A.mode !== 'keys') {
+    if (e.code === 'Space') { e.preventDefault(); toggleGo(); }
+    if (e.code === 'ArrowRight') A.session && A.session.skip();
+    // Tab: step successivo, Shift+Tab: step precedente (solo con il menu chiuso: lì Tab serve a muoversi tra i pulsanti)
+    if (e.code === 'Tab' && $('menu').hidden && A.session) { e.preventDefault(); if (!e.repeat) { if (e.shiftKey) A.session.back(); else A.session.skip(); } }
+    // Invio durante lo stacco: l'ERG torna subito al carico dello step
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && A.session && A.session.erg.released) { e.preventDefault(); if (!e.repeat) A.session.restoreErg(); }
+  }
 });
 addEventListener('keyup', e => A.keys.delete(e.code));
 addEventListener('blur', () => A.keys.clear());
@@ -505,7 +514,9 @@ function handleEvents(s) {
       case 'reduce': G.gesture('shake'); Au.reduceBeep(); logEv('Cadenza <' + ERG_CFG.lowRpm + ' → carico 50%'); break;
       case 'restore': Au.restoreBeep(); logEv('Cadenza >' + ERG_CFG.highRpm + ' → carico ripristinato'); break;
       case 'pause': if (e.reason === 'auto') Au.blip(); logEv(e.reason === 'trainer' ? 'Pausa automatica (trainer)' : e.reason === 'auto' ? 'Pausa automatica (fermo)' : 'Pausa manuale'); break;
-      case 'resume': if (e.reason === 'auto') Au.restoreBeep(); logEv(e.reason === 'auto' ? 'ERG riattivato' : 'Ripresa'); break;
+      case 'resume': if (e.reason === 'auto') Au.restoreBeep(); else if (e.reason === 'attesa') Au.beep(880, 0.2); logEv(e.reason === 'auto' ? 'ERG riattivato' : e.reason === 'attesa' ? 'Si parte' : 'Ripresa'); break;
+      case 'release': G.gesture('shake'); Au.reduceBeep(); logEv('ERG staccato: ' + ERG_CFG.releaseW + ' W, la seduta continua'); break;
+      case 'unrelease': Au.restoreBeep(); logEv('ERG di nuovo al carico dello step' + (e.manual ? ' (Invio)' : '')); break;
       case 'finish': G.gesture('cheer'); Au.finishBeep(); Au.cheer(); logEv(e.reason === 'stopped' ? 'Seduta terminata' : 'Seduta completata'); showDone(); break;
     }
   }
@@ -585,9 +596,11 @@ function ui() {
   else if (!s.started) m = 'PRONTO · PREMI AVVIA';
   else if (s.paused) {
     if (s.pauseReason === 'trainer') { m = connected ? 'TRAINER RICONNESSO · PREMI RIPRENDI' : 'TRAINER SCOLLEGATO · PAUSA'; b.classList.add('red'); }
+    else if (s.pauseReason === 'attesa') { m = s.needW ? 'PEDALA PER PARTIRE · TIENI ' + s.needW + ' W PER ' + s.cfg.resumeHoldSec + ' s' : 'PEDALA PER PARTIRE'; b.classList.add('grn'); }
     else if (s.pauseReason === 'auto') m = s.needW ? 'FERMO · PEDALA LIBERO · TIENI ' + s.needW + ' W PER ' + s.cfg.resumeHoldSec + ' s PER RIATTIVARE L\'ERG' : 'FERMO · PAUSA AUTOMATICA · RIPARTI A PEDALARE';
     else m = 'PAUSA · CARICO MINIMO';
   }
+  else if (s.erg.released && A.mode !== 'keys') { m = 'ERG STACCATO · ' + ERG_CFG.releaseW + ' W · LA SEDUTA CONTINUA · PER RIPRENDERE SOPRA ' + ERG_CFG.restoreRpm + ' RPM PER ' + ERG_CFG.restoreSec + ' s (O INVIO)'; b.classList.add('red'); }
   else if (s.erg.reduced && A.mode !== 'keys') { m = 'CARICO RIDOTTO 50% · PEDALA >' + ERG_CFG.highRpm + ' RPM PER RIPRENDERE'; b.classList.add('red'); }
   else if (s.rampT < ERG_CFG.stepRampSec && s.idx > 0 && A.mode !== 'keys') { m = 'TRANSIZIONE…'; b.classList.add('grn'); }
   b.hidden = !m; b.textContent = m;
@@ -600,9 +613,9 @@ function ui() {
   const w = Math.round(A.inp.power * (s.started || connected ? 1 : 0));
   $('hudW').textContent = w; $('tW').textContent = w;
   const zc = zoneCol(w / A.ftp * 100); $('tileW').style.borderColor = zc; $('tW').style.color = zc;
-  const lowFactor = s.erg.L < 0.99 && !keys ? ' ×' + Math.round(s.erg.L * 100) + '%' : '';
+  const lowFactor = keys ? '' : s.erg.R > 0.01 ? ' → ' + s.targetW : s.erg.L < 0.99 ? ' ×' + Math.round(s.erg.L * 100) + '%' : '';
   const tg = keys ? 'GIOCO' : A.mode === 'free' ? 'LIBERA' : st.lo + (st.hi !== st.lo ? '-' + st.hi : '');
-  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? 'tastiera' : A.mode === 'free' ? 'libera' : tg + ' W';
+  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? 'tastiera' : A.mode === 'free' ? 'libera' : tg + ' W' + (s.erg.R > 0.01 ? ' → ' + s.targetW + ' W' : '');
   $('tA3').textContent = Math.round(s.avg3); $('tAS').textContent = Math.round(s.avgStep);
   const cad = Math.round(A.inp.cad); $('tCad').textContent = cad; $('hudCad').textContent = cad || '--';
   const hr = A.inp.hr ? Math.round(A.inp.hr) : '--'; $('tHR').textContent = hr; $('hudHR').textContent = hr;
@@ -621,7 +634,7 @@ function ui() {
   $('stExtra').innerHTML = ex.map(x => '<span>' + esc(x) + '</span>').join('');
   $('stBar').style.background = { warmup: '#ffcc33', interval: '#ff5a5f', recovery: '#4be37a', cooldown: '#4bc4ff', rest: '#9a93c9' }[st.t];
   $('geo').textContent = (s.dist / 1000).toFixed(1) + ' km · ' + s.grade.toFixed(1) + '%';
-  $('btnGo').textContent = !s.started ? '▶ AVVIA' : s.paused ? '▶ RIPRENDI' : '⏸ PAUSA';
+  $('btnGo').textContent = !s.started ? '▶ AVVIA' : s.paused ? (s.pauseReason === 'attesa' ? '▶ PARTI ORA' : '▶ RIPRENDI') : '⏸ PAUSA';
   $('btnGo').className = s.started && !s.paused ? 'stop' : 'go';
   $('btnGo').parentElement.hidden = (s.started && !s.paused && !s.done) || A.mode === 'keys';      // AVVIA / RIPRENDI compare al centro solo quando si è fermi
   $('btnPauseMenu').textContent = !s.started ? '▶ AVVIA' : s.paused ? '▶ RIPRENDI' : '⏸ PAUSA'; $('btnPauseMenu').disabled = s.done || A.mode === 'keys';
@@ -657,8 +670,9 @@ function logicTick() {
       if (tr && tr.connected && s.started && !s.done && A.mode !== 'keys' && A.mode !== 'free') {
         // dopo lo stop da fermo il trainer si libera (modalità a pendenza 0%): in ERG a 50 W la potenza resterebbe inchiodata a 50 W e non potresti mai arrivare a quella dello step.
         // Se il trainer non accetta la modalità a pendenza si torna alla ripartenza semplice (basta pedalare 1 s) con l'ERG a 50 W.
-        if (s.paused && s.pauseReason === 'auto' && s.needW && tr.simUnsupported) s.needW = 0;
-        if (s.paused && s.pauseReason === 'auto' && s.needW && tr.setSimulation) { if (A.simGrade !== 0) { A.simGrade = 0; tr.setSimulation(0); } }
+        const free = s.paused && (s.pauseReason === 'auto' || s.pauseReason === 'attesa') && s.needW;      // fermo o in attesa di partire: trainer libero per arrivare agli 80 W
+        if (free && tr.simUnsupported) s.needW = 0;
+        if (free && s.needW && tr.setSimulation) { if (A.simGrade !== 0) { A.simGrade = 0; tr.setSimulation(0); } }
         else { A.simGrade = null; tr.setTargetPower(target); }
       }
       if (A.mode === 'free' && tr && tr.connected && s.started && !s.done) {
@@ -932,7 +946,7 @@ function applySettings() {
   if ((V.traffic !== S.traffic || V.hazards !== S.hazards) && w3 && w3.ok) w3.clearWorld();
   V.traffic = S.traffic; V.hazards = S.hazards; V.gestures = S.gestures;
   Au.setOn(S.sound); Au.setVolume(S.vol); Au.AUDIO.ambient = S.ambient; $('vol').value = S.vol; $('btnSound').textContent = S.sound ? '🔊 SUONI: ON' : '🔇 SUONI: OFF';
-  G.setQuality(S.quality); applyStyle(); if (A.session) A.session.cfg.autoPauseSec = S.autoPause ? 5 : 1e9;
+  G.setQuality(S.quality); applyStyle(); if (A.session) A.session.cfg.autoPauseSec = autoPauseFor(A.session.cfg.noErg);
   $('fpsBadge').hidden = !S.showFps;
   try { dbgSync(); } catch (e) { console.error('debug: ' + e.message); }          // il debug non deve mai fermare l'app
 }
@@ -985,7 +999,7 @@ function startTutorial() {
     { sel: '#btnSim', before: () => menuOpen(true), title: 'Simulatore', text: 'Fa finta di essere trainer e cardio: perfetto per provare tutto senza pedalare. Puoi anche simulare fatica e perdita di segnale.' },
     { sel: '#btnKeys', before: () => menuOpen(true), title: 'Modalità tastiera', text: 'Una modalità gioco: ↑ pedala, ← → sterza, Spazio salta le buche e i lavori in corso.' },
     { sel: '#cloudBox', before: () => menuOpen(true), title: 'OneDrive (facoltativo)', text: 'Se vuoi, il piano arriva da OneDrive e i .FIT ci vengono salvati da soli. L\'app vede solo la sua cartella «Apps/Open Trainer».' },
-    { sel: '#btnGo', before: () => menuOpen(false), title: 'Avvia e riprendi', text: 'Il pulsante compare al centro solo quando sei fermo (o prima di partire). Per pausa e ripresa c\'è anche Spazio. Se ti fermi sui pedali per 5 secondi va in pausa da sola (blip) e il trainer si libera: pedala piano quanto vuoi, quando tieni per 3 secondi la potenza dello step l\'ERG si riattiva da solo.' },
+    { sel: '#btnGo', before: () => menuOpen(false), title: 'Avvia e riprendi', text: 'Il pulsante compare al centro solo quando sei fermo (o prima di partire). Per pausa e ripresa c\'è anche Spazio. Dopo AVVIA la seduta parte quando tieni 80 W per 3 secondi. Se cali sotto metà del carico per 5 secondi l\'ERG si stacca a 80 W e la seduta continua: per riprendere alza la cadenza sopra 85 rpm per 3 secondi (o premi Invio). Fermo per un minuto va in pausa (blip); riparti con 80 W per 3 secondi. Tab: step successivo, Shift+Tab: step precedente.' },
     { sel: '#btnCam', before: () => menuOpen(true), title: 'Vista', text: 'Cambia tra vista da dietro e prima persona (tasto <b>V</b>). <b>F</b> schermo intero, <b>N</b> suoni.' },
     { title: 'Non perdi niente', text: 'La seduta si salva ogni 5": se il browser si chiude ti propone di riprendere o di scaricare il .FIT. A fine seduta scarichi il file da importare su Garmin Connect.' }
   ];

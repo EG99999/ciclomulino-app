@@ -14,8 +14,8 @@ test('fermo: pausa dopo 5 secondi esatti, carico minimo, e con l\'ERG dice quant
   const s = mk(); run(s, 20, { power: 110, cad: 90 });
   run(s, 4.5, { power: 0, cad: 0 }); assert.equal(s.paused, false, 'a 4,5 s ancora no');
   run(s, 0.75, { power: 0, cad: 0 }); assert.equal(s.paused, true); assert.equal(s.pauseReason, 'auto');
-  assert.equal(s.needW, 100, 'serve il limite basso dello step'); assert.equal(s.targetW, 50, 'in pausa il trainer è a carico minimo');
-  const ev = s.drain().find(e => e.type === 'pause'); assert.equal(ev.needW, 100);
+  assert.equal(s.needW, 80, 'per ripartire bastano 80 W (dal 4 dic 2026), non il limite basso dello step'); assert.equal(s.targetW, 50, 'in pausa il trainer è a carico minimo');
+  const ev = s.drain().find(e => e.type === 'pause'); assert.equal(ev.needW, 80);
 });
 
 test('ERG: dopo la pausa pedali libero e l\'ERG torna quando tieni il limite basso dello step per 3 s', () => {
@@ -34,11 +34,16 @@ test('ERG: un picco di un secondo non basta (conta la media degli ultimi 3 s) e 
   run(t, 2.5, { power: 140, cad: 90 }); run(t, 0.25, { power: 20, cad: 60 }); assert.equal(t.paused, true, 'media alta ma ora sei crollato: aspetta');
 });
 
-test('ERG: la potenza richiesta segue lo step (limite basso), non un valore fisso', () => {
+test('ERG: per ripartire servono 80 W per 3 s anche in uno step duro; poi il carico torna quello dello step', () => {
   const s = mk(); run(s, 20, { power: 110, cad: 90 }); s.idx = 2; s.fromW = s.step.mid;   // step da 298-325 W
-  run(s, 6, { power: 0, cad: 0 }); assert.equal(s.paused, true); assert.equal(s.needW, 298);
-  run(s, 10, { power: 250, cad: 90 }); assert.equal(s.paused, true, '250 W sono sotto il limite basso: resta in pausa');
-  run(s, 3.5, { power: 305, cad: 90 }); assert.equal(s.paused, false);
+  run(s, 6, { power: 0, cad: 0 }); assert.equal(s.paused, true); assert.equal(s.needW, 80, 'non 298 W: basta un minimo di 80 W');
+  run(s, 10, { power: 60, cad: 80 }); assert.equal(s.paused, true, '60 W sono pochi: resta in pausa');
+  run(s, 3.5, { power: 85, cad: 85 }); assert.equal(s.paused, false, '85 W per 3 s: riparte');
+  run(s, 9, { power: 300, cad: 90 }); assert.ok(s.targetW >= 300, 'dopo la rampa il carico è quello dello step: ' + s.targetW);
+});
+test('ERG: se lo step chiede meno di 80 W basta quella potenza per ripartire', () => {
+  const s = mk(); run(s, 5, { power: 110, cad: 90 }); s.steps = s.steps.map((x, i) => i === s.idx ? { ...x, lo: 50, hi: 60, mid: 55 } : x);
+  run(s, 6, { power: 0, cad: 0 }); assert.equal(s.needW, 50);
 });
 
 test('pausa manuale: nessuna ripartenza automatica, si riprende col pulsante', () => {

@@ -34,7 +34,7 @@ test('auto-pausa quando ti fermi, ripresa automatica quando riparti', () => {
   assert.ok(s.paused && s.pauseReason === 'auto'); assert.ok(s.t - t0 < 5.5, 'il tempo non corre da fermo: ' + (s.t - t0));
   assert.equal(s.targetW, 50);
   for (let i = 0; i < 4 * 6; i++) s.update(0.25, { power: 60, cad: 70 });
-  assert.ok(s.paused, 'pedalare piano (60 W) non basta: serve il limite basso dello step (100 W) per 3 s');
+  assert.ok(s.paused, 'pedalare piano (60 W) non basta: servono 80 W per 3 s');
   for (let i = 0; i < 4 * 4; i++) s.update(0.25, { power: 110, cad: 85 });
   assert.ok(!s.paused, 'con 110 W per 3 s l\'ERG riparte da solo');
 });

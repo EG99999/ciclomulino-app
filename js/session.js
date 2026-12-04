@@ -10,11 +10,13 @@ export class Session {
   /** @param plan seduta già validata (parsePlan) @param ftp numero */
   constructor(plan, ftp, cfg = {}) {
     this.plan = plan; this.ftp = ftp; this.steps = plan.steps;
-    // pausa automatica (come Zwift): dopo 5 s con cadenza < 5 rpm e potenza < 8 W (l'inerzia dell'omino non conta) il gioco va in pausa e il trainer a carico minimo.
-    // Con l'ERG: si pedala libero e l'ERG torna quando la potenza media degli ultimi resumeHoldSec (3 s) arriva al limite basso dello step.
+    // pausa automatica: dopo autoPauseSec con cadenza < 5 rpm e potenza < 8 W (l'inerzia dell'omino non conta) il gioco va in pausa e il trainer si libera.
+    // L'app usa 60 s con l'ERG (prima scatta lo stacco a 80 W e la seduta va avanti, vedi erg.js) e 5 s senza ERG.
+    // Con l'ERG: si pedala libero e l'ERG torna quando la potenza media degli ultimi resumeHoldSec (3 s) arriva a startW (80 W, o al limite basso dello step se è più basso).
+    // waitStart: premendo AVVIA la seduta aspetta ferma ('attesa') e parte solo pedalando, con la stessa regola della ripresa.
     // Senza ERG (pedalata libera, test FTP): riparte con cadenza ≥ 10 rpm oppure potenza ≥ 12 W per autoResumeSec (1 s).
     // Il 9-11 nov 2026 il Suito-T riportava 5-13 rpm e 5-13 W pedalando piano: con le soglie di prima (30 rpm / 30 W) non ripartiva mai da solo.
-    this.cfg = { autoPauseSec: 5, autoResumeSec: 1, resumeCad: 10, resumeW: 12, resumeHoldSec: 3, ...ERG_CFG, ...cfg };
+    this.cfg = { autoPauseSec: 5, autoResumeSec: 1, resumeCad: 10, resumeW: 12, resumeHoldSec: 3, startW: 80, waitStart: false, ...ERG_CFG, ...cfg };
     this.erg = new Erg(this.cfg);
     this.reset();
   }
@@ -23,7 +25,7 @@ export class Session {
     Object.assign(this, {
       started: false, paused: false, pauseReason: '', done: false, doneReason: '',
       t: 0, idx: 0, stepT: 0, stepDist: 0, dist: 0, speed: 0,
-      fromW: this.cfg.minLoadW, rampT: 0, base: 0, targetW: 0,
+      fromW: this.cfg.minLoadW, rampT: 0, base: 0, targetW: 0, cmdW: 0,
       samples: [], stAcc: 0, stAccT: 0, totAcc: 0, totT: 0, hrAcc: 0, hrN: 0,
       records: [], nextRec: 1, lastBeep: 99, events: [], startedAt: null, maxP: 0, kj: 0, stillT: 0, moveT: 0, grade: 0, bias: 0, needW: 0, rBuf: []
     });
@@ -54,29 +56,42 @@ export class Session {
     if (this.started) return;
     this.started = true; this.paused = false; this.startedAt = now;
     this.fromW = this.cfg.minLoadW; this.rampT = 0;
-    this.emit('start');
+    if (this.cfg.waitStart) { this.paused = true; this.pauseReason = 'attesa'; this.rBuf = []; this.moveT = 0; this.needW = this._needW(); }      // parte solo pedalando
+    this.emit('start', { needW: this.needW });
   }
+  /** potenza da tenere per resumeHoldSec per partire o ripartire con l'ERG: startW (80 W), o il limite basso dello step se è più basso; 0 = senza ERG (basta pedalare) */
+  _needW() { return this.cfg.noErg ? 0 : Math.max(this.cfg.resumeW, Math.min(this.cfg.startW, Math.round(this.step.lo))); }
   pause(reason = 'manual') {
     if (!this.started || this.paused || this.done) return;
-    this.paused = true; this.pauseReason = reason; this.rBuf = [];
-    // con l'ERG, dopo una pausa automatica si riparte tenendo la potenza dello step (limite basso, almeno resumeW)
-    this.needW = reason === 'auto' && !this.cfg.noErg ? Math.max(this.cfg.resumeW, Math.round(this.step.lo)) : 0;
+    this.paused = true; this.pauseReason = reason; this.rBuf = []; this.moveT = 0;
+    this.needW = reason === 'auto' ? this._needW() : 0;
     this.emit('pause', { reason, needW: this.needW });
   }
   /** fromW: potenza da cui parte la rampa (ripartenza automatica: quella che stai già facendo); senza, riparte dal carico minimo */
   resume(fromW = null) {
     if (!this.paused) return;
     const reason = this.pauseReason;
-    this.paused = false; this.pauseReason = ''; this.needW = 0; this.rBuf = [];
+    this.paused = false; this.pauseReason = ''; this.needW = 0; this.rBuf = []; this.stillT = 0;
+    this.erg.clearRelease();      // dopo una pausa si riparte dal carico dello step, non dallo stacco
     this.fromW = fromW != null ? Math.max(this.cfg.minLoadW, fromW) : this.cfg.minLoadW; this.rampT = 0;       // rampa verso il target dello step
     this.emit('resume', { reason });
   }
+  /** tasto Invio: l'ERG torna subito al carico dello step dopo uno stacco */
+  restoreErg() { if (this.active && this.erg.unrelease()) { this.emit('unrelease', { manual: true }); return true; } return false; }
   togglePause() { this.paused ? this.resume() : this.pause('manual'); }
   /** regola il carico dello step (solo se lo step lo permette, es. test FTP 20'): ±watt */
   adjust(delta) { if (!this.step.adjust || !this.active) return false; this.bias = clamp(this.bias + delta, -150, 150); this.emit('bias', { bias: this.bias }); return true; }
   skip() {
     if (!this.active) return;
     this._advance();
+  }
+  /** Shift+Tab: torna all'inizio dello step precedente (dal primo step: ricomincia il primo) */
+  back() {
+    if (!this.active) return;
+    this.fromW = this.base || this.step.mid;
+    this.rampT = 0; this.stepT = 0; this.stepDist = 0; this.stAcc = 0; this.stAccT = 0; this.lastBeep = 99; this.bias = 0;
+    if (this.idx > 0) this.idx--;
+    this.emit('step', { step: this.step, idx: this.idx, back: true });
   }
   finish(reason = 'completed') {
     if (this.done) return;
@@ -104,9 +119,11 @@ export class Session {
     if (this.started && !this.done && connected) {
       const still = (!cadKnown || cad < 5) && power < 8;
       const moving = (cadKnown && cad >= this.cfg.resumeCad) || power >= this.cfg.resumeW;      // si riparte pedalando, anche piano; se la cadenza non arriva o resta a zero bastano i watt
-      // pausa automatica dopo autoPauseSec (5 s) esatti senza pedalare (cadenza ~0 e watt ~0): l'inerzia dell'omino non allunga l'attesa, in pausa si ferma subito
+      // pausa automatica dopo autoPauseSec senza pedalare (cadenza ~0 e watt ~0): l'inerzia dell'omino non allunga l'attesa, in pausa si ferma subito
+      const waiting = this.paused && (this.pauseReason === 'auto' || this.pauseReason === 'attesa');
+      if (this.paused && this.pauseReason === 'attesa' && this.startedAt != null) this.startedAt += dt * 1000;      // il .FIT comincia quando si parte davvero
       if (!this.paused) { this.stillT = still ? this.stillT + dt : 0; if (this.stillT >= this.cfg.autoPauseSec) { this.stillT = 0; this.pause('auto'); } }
-      else if (this.pauseReason === 'auto' && this.needW) {
+      else if (waiting && this.needW) {
         // ERG: pedali libero a carico minimo; l'ERG e il gioco ripartono quando per 3 s di fila tieni almeno l'85% di needW e la media arriva a needW
         const b = this.rBuf, hold = this.cfg.resumeHoldSec; b.push({ dt, p: power });
         let span = 0, acc = 0; for (const x of b) { span += x.dt; acc += x.p * x.dt; }
@@ -115,7 +132,7 @@ export class Session {
         if (span >= hold - 1e-9 && avg >= this.needW && b.every(x => x.p >= this.needW * 0.85)) this.resume(Math.min(avg, this.step.mid));
       }
       // senza ERG: un dato basso isolato (a bassi giri la cadenza si aggiorna a scatti) non azzera tutto: il contatore scende piano invece di tornare a zero
-      else if (this.pauseReason === 'auto') { this.moveT = moving ? this.moveT + dt : Math.max(0, this.moveT - dt * 0.5); if (this.moveT >= this.cfg.autoResumeSec) { this.moveT = 0; this.resume(); } }
+      else if (waiting) { this.moveT = moving ? this.moveT + dt : Math.max(0, this.moveT - dt * 0.5); if (this.moveT >= this.cfg.autoResumeSec) { this.moveT = 0; this.resume(); } }
     }
     const active = this.active;
     const s = this.step;
@@ -135,11 +152,13 @@ export class Session {
       }
     } else this.speed = 0;
 
-    if (!this.cfg.noErg) for (const e of this.erg.update(dt, cadKnown ? cad : NaN, active && connected)) this.emit(e);   // noErg: test FTP e pedalata libera, nessuna riduzione automatica
+    // noErg: test FTP e pedalata libera, nessuno stacco né riduzione automatica. Lo stacco confronta la potenza col carico comandato del passo precedente (cmdW)
+    if (!this.cfg.noErg) for (const e of this.erg.update(dt, cadKnown ? cad : NaN, active && connected, { power, cmdW: this.cmdW, sinceChange: this.rampT })) this.emit(e);
 
     const cur = this.step;
     this.base = ramp(this.fromW, cur.mid, this.rampT, this.cfg.stepRampSec);
-    let target = this.base * this.erg.L + (cur.adjust ? this.bias : 0);
+    this.cmdW = this.base * this.erg.L + (cur.adjust ? this.bias : 0);
+    let target = this.cfg.noErg ? this.cmdW : this.erg.cap(this.cmdW);        // durante lo stacco il carico scende a 80 W (la seduta continua)
     if (!this.started || this.done) target = 0;
     else if (this.paused) target = this.cfg.minLoadW;
     this.targetW = Math.round(target);
