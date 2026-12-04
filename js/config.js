@@ -7,10 +7,19 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-04 revisione-1';
+export const BUILD = '2026-12-04 movimento-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 25;
+export const VERSION = 26;
 export const NOVITA = [
+  { v: 26, data: '2026-12-04', voci: [
+    'Il ciclista sta a un metro dal bordo, piega nelle curve e pedala con gambe e pedivelle vere; si alza sui pedali in salita, quando spingi forte a bassa cadenza e in volata',
+    'Buche: un saltino vero di 20 cm, anche nel gioco con la tastiera',
+    'Auto come nella realtà: restano nella loro corsia, se arriva qualcuno di fronte ti seguono piano e ti superano a 1,5 m',
+    'Ciclisti diversi e vivi; in scia a uno di loro l’aria frena fino al 30% in meno (svanisce a 8 m): velocità e distanza salgono anche nel FIT, i watt restano i tuoi',
+    'Dietro a chi non si può superare rallenti (frenata virtuale: watt uguali, km/h e distanza più bassi); dopo 8 secondi in coda passi comunque, come in Zwift',
+    'Cantieri più stretti, solo sul bordo; se sei in coda a un semaforo diventa verde',
+    'Visuale in sella: occhi a 1,5 m e la testa che piega con la bici; da dietro, la moto delle riprese TV',
+    'Persone alle strisce (aspettano, attraversano e tutti si fermano) e persone ferme sul bordo: alla fermata, al bar in città, a chiacchierare, col cane'] },
   { v: 25, data: '2026-12-04', voci: [
     'Traffico realistico: le auto non si compenetrano più e non passano dentro il ciclista (stessa velocità nella stessa corsia, incroci con una corsia per senso, immissioni una alla volta, rotonde che lasciano passare chi va dritto)',
     'Le auto non volano più dopo gli incroci: strade laterali, immissioni e rotonde seguono il terreno',

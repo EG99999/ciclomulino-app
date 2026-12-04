@@ -75,11 +75,13 @@ export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
   const sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), halfW = h.w / 2 * 3.8, rx = -cs, rz = sn;   // destra = (-cos, sin). h.w è la larghezza INTERA in unità di corsia (scene.js: lane ± w/2): prima la transenna era larga il doppio e il ciclista che la evitava ci passava dentro
   m.box(0.12, 1.1, 0.12, 0x555555, f.x + rx * halfW, f.y, f.z + rz * halfW, f.yaw); m.box(0.12, 1.1, 0.12, 0x555555, f.x - rx * halfW, f.y, f.z - rz * halfW, f.yaw);
   m.box(halfW * 2, 0.32, 0.12, 0xf4f1ff, f.x, f.y + 0.75, f.z, f.yaw + Math.PI / 2 * 0); for (let i = 0; i < 6; i += 2) m.box(halfW / 3, 0.32, 0.14, 0xe8433a, f.x + rx * (-halfW + halfW / 3 * (i + 0.5) * 1), f.y + 0.75, f.z + rz * (-halfW + halfW / 3 * (i + 0.5) * 1), f.yaw);
-  for (let i = 0; i < 4; i++) { const u = -halfW * 0.8 + i * halfW * 0.53; m.box(0.5, 0.06, 0.5, 0x222222, f.x + rx * u, f.y, f.z + rz * u); m.box(0.4, 0.6, 0.4, 0xff7a1a, f.x + rx * u, f.y + 0.06, f.z + rz * u, f.yaw); m.box(0.42, 0.12, 0.42, 0xf4f1ff, f.x + rx * u, f.y + 0.3, f.z + rz * u, f.yaw); }
+  const nc = Math.max(2, Math.floor(halfW * 2 / 0.55)), span = halfW - 0.25;                 // coni dentro la transenna (dic 2026: il cantiere è un restringimento stretto sul bordo e i coni ne uscivano)
+  for (let i = 0; i < nc; i++) { const u = -span + i * 2 * span / (nc - 1); m.box(0.5, 0.06, 0.5, 0x222222, f.x + rx * u, f.y, f.z + rz * u); m.box(0.4, 0.6, 0.4, 0xff7a1a, f.x + rx * u, f.y + 0.06, f.z + rz * u, f.yaw); m.box(0.42, 0.12, 0.42, 0xf4f1ff, f.x + rx * u, f.y + 0.3, f.z + rz * u, f.yaw); }
   m.box(0.3, 0.3, 0.3, 0xffd24a, f.x + rx * (halfW + 0.3), f.y + 1.2, f.z + rz * (halfW + 0.3));
 }
 
 /* ---------- attori ---------- */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const matCache = {};
 export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; return matCache[k] || (matCache[k] = new THREE.MeshLambertMaterial({ color: c })); };
 export function part(w, h, d, color, x, y, z, parent) { const g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
@@ -123,9 +125,33 @@ export function bikerMesh(o) {
   part(0.22, 0.24, 0.22, skin, 0, 0, 0, head); part(0.3, 0.14, 0.3, helmet, 0, 0.2, 0, head); part(0.31, 0.05, 0.31, jersey2, 0, 0.17, 0, head);
   const mkArm = sx => { const a = new THREE.Group(); a.position.set(sx, 0.62, 0.02); torso.add(a); part(0.13, 0.55, 0.13, shirt, 0, -0.55, 0, a); part(0.14, 0.12, 0.14, 0x1a1a1a, 0, -0.62, 0, a); a.rotation.x = -0.95; return a; };
   const armL = mkArm(-0.3), armR = mkArm(0.3);
-  for (const sx of [-0.14, 0.14]) { const l = new THREE.Group(); l.position.set(sx, 0.92, -0.25); part(0.16, 0.5, 0.16, shorts, 0, -0.5, 0, l); part(0.17, 0.12, 0.2, 0xdddddd, 0, -0.55, 0.04, l); lean.add(l); legs.push(l); }
+  // gambe vere (patch «movimento», dic 2026): coscia e stinco che seguono i pedali sul cerchio della pedivella (prima un blocco unico che oscillava)
+  const leg2 = [], cranks = [];
+  for (const sx of [-0.14, 0.14]) {
+    const th = new THREE.Group(); part(0.17, LEG.th, 0.17, shorts, 0, -LEG.th, 0, th); lean.add(th);
+    const sh = new THREE.Group(); part(0.12, LEG.sh, 0.12, skin, 0, -LEG.sh, 0, sh); part(0.13, 0.1, 0.13, 0xf4f1ff, 0, -LEG.sh + 0.02, 0, sh); part(0.12, 0.07, 0.26, 0x1a1a1a, 0, -LEG.sh - 0.06, 0.05, sh); lean.add(sh);
+    const c = new THREE.Group(); c.position.set(sx * 0.75, LEG.bb[0], LEG.bb[1]); part(0.035, LEG.crank, 0.035, 0x2a2a33, 0, 0, 0, c); part(0.1, 0.02, 0.06, 0x111111, sx * 0.25, LEG.crank, 0, c); lean.add(c);
+    leg2.push({ th, sh, sx }); cranks.push(c);
+  }
   const bottle = part(0.1, 0.22, 0.1, 0x4bc4ff, 0.3, 0.1, 0.1, g); bottle.visible = false;
-  g.userData = { legs, torso, head, armL, armR, lean, bottle, wheels }; g.scale.setScalar(scale); blob(1.0, g); return g;
+  g.userData = { legs, leg2, cranks, torso, head, armL, armR, lean, bottle, wheels }; g.scale.setScalar(scale); blob(1.0, g); pedal(g.userData, 0); return g;
+}
+/** misure delle gambe (m, nel gruppo della bici: y in alto, z avanti): coscia, stinco, pedivella, movimento centrale, anca seduti e in piedi */
+export const LEG = { th: 0.46, sh: 0.44, crank: 0.17, bb: [0.3, -0.2], hipSit: [0.95, -0.22], hipStand: [1.12, -0.08] };
+/** pedalata: pedivelle a ph (rad, 0 = pedale destro in alto, cresce in avanti) e ogni piede sul suo pedale, ginocchio in avanti; in piedi l'anca sale e va avanti */
+export function pedal(u, ph, stand = false) {
+  if (!u || !u.leg2) return;
+  const [hy, hz] = stand ? LEG.hipStand : LEG.hipSit, L1 = LEG.th, L2 = LEG.sh;
+  u.leg2.forEach((L, i) => {
+    const a = ph + (L.sx > 0 ? 0 : Math.PI); u.cranks[i].rotation.x = a;
+    let dy = LEG.bb[0] + LEG.crank * Math.cos(a) - hy, dz = LEG.bb[1] + LEG.crank * Math.sin(a) - hz, d = Math.hypot(dy, dz);
+    const dmax = L1 + L2 - 0.005; if (d > dmax) { dy *= dmax / d; dz *= dmax / d; d = dmax; }            // pedale troppo lontano (in piedi, in basso): gamba tesa
+    const al = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)), uy = dy / d, uz = dz / d;
+    const ky = uy * Math.cos(al) + uz * Math.sin(al), kz = -uy * Math.sin(al) + uz * Math.cos(al);      // direzione della coscia: ruotata verso l'avanti
+    const Ky = hy + L1 * ky, Kz = hz + L1 * kz, sy = (hy + dy - Ky) / L2, sz = (hz + dz - Kz) / L2;
+    L.th.position.set(L.sx, hy, hz); L.th.rotation.x = Math.atan2(-kz, -ky);
+    L.sh.position.set(L.sx, Ky, Kz); L.sh.rotation.x = Math.atan2(-sz, -sy);
+  });
 }
 /** testo in un fumetto (sprite) */
 export function bubbleSprite(text, color = '#f4f1ff', ink = '#14102c') {

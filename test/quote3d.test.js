@@ -122,7 +122,9 @@ test('scenario: niente alberi, case o animali sulle strade laterali, sulle roton
 test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezzi della strada e dalle auto ferme agli incroci', t => {
   const peds = G.movers.filter(m => m.type === 'ped'); assert.ok(peds.length > 10);
   const half = 0.25;                                                   // models3d.pedMesh: busto largo 0,5 m, il cane va davanti (x 0,1 ± 0,15)
-  const lo = Math.min(...peds.map(m => Math.abs(pedLat(m)))) - half, hi = Math.max(...peds.map(m => Math.abs(pedLat(m)))) + half;
+  // riga del marciapiede senza il passo per girare attorno a chi sta fermo (dic 2026): quel passo (0,32 m verso la strada) si controlla a parte, solo dove succede
+  const STEP = 0.32, lat0 = m => Math.abs(pedLat({ ...m, dodge: 0 }));
+  const lo = Math.min(...peds.map(lat0)) - half, hi = Math.max(...peds.map(lat0)) + half;
   // scenario: bordo interno (verso la strada) della geometria vera di ogni elemento, in ogni ambiente
   const p = new Path(null); let n = 0; const inside = [];
   for (const env of ['country', 'hills', 'mountains', 'city']) for (const lim of [20, 40, 42]) for (let c = 0; c < 30; c++) for (const it of chunkDecor(c, { envOf: () => env, path: p, amp: 9, lim })) {
@@ -135,15 +137,20 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
   // mezzi della strada (logica di scene.js, mezza larghezza dei modelli 3D) e auto degli incroci ferme alla linea
   const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');
   Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 8, events: [] }); V._ld = null;
-  let road = 0, roadWho = '', nose = Infinity; const last = new Map();
+  let road = 0, roadWho = '', nose = Infinity, roadStep = 0; const last = new Map();
+  const T = G.TRACK, wrap = x => ((x % T) + T * 1.5) % T - T / 2;
+  const stepZone = (d, side) => G.idlers.some(q => q.side === side && Math.abs(wrap(q.z - d)) < 2.2 + 2.5) || G.crossPeds.some(p => p.st === 'wait' && Math.sign(p.x) === side && Math.abs(wrap(p.zc - d)) < 1.6 + 2.5);   // dove chi cammina fa il passo (più mezza auto)
   for (let i = 0; i < 300 * 20; i++) {
     V.time += 0.05; V.dist += 0.4; G.updateWorld(0.05); G.drainEvents();
     for (const m of G.movers) { const hw = HW[m.type]; if (!hw) continue; const rel = G.moverRel(m), d = V.dist + rel, l = G.moverLane(m, rel) * ROAD_HALF, e = Math.abs(l) + hw;
-      if (e > road && !w.pedHidden(d)) { road = e; roadWho = m.type + (m.vel > 0 ? ' nel mio senso' : ' contromano'); } }
+      if (w.pedHidden(d)) continue;
+      if (e > road) { road = e; roadWho = m.type + (m.dir > 0 ? ' nel mio senso' : ' contromano'); }
+      if (e > roadStep && stepZone(d, Math.sign(l))) roadStep = e; }
     for (const x of G.crossers) { const lat = Math.abs(x.u * 1.2 * ROAD_HALF), was = last.get(x); last.set(x, x.u); if (was === x.u && lat > ROAD_HALF + 2.1) nose = Math.min(nose, lat - 2.1); }   // ferma, fuori dalla strada
   }
-  t.diagnostic(`marciapiede ${lo.toFixed(2)}…${hi.toFixed(2)} m; mezzi fino a ${road.toFixed(2)} m (${roadWho}); muso delle auto ferme da ${nose.toFixed(2)} m; scenario controllato ${n} elementi`);
+  t.diagnostic(`marciapiede ${lo.toFixed(2)}…${hi.toFixed(2)} m; mezzi fino a ${road.toFixed(2)} m (${roadWho}), dove si gira attorno a chi sta fermo fino a ${roadStep.toFixed(2)} m; muso delle auto ferme da ${nose.toFixed(2)} m; scenario controllato ${n} elementi`);
   assert.ok(road < lo + 0.02, `${roadWho} arriva a ${road.toFixed(2)} m, il marciapiede comincia a ${lo.toFixed(2)} m`);
+  assert.ok(roadStep < lo - STEP, `dove si gira attorno a chi sta fermo i mezzi arrivano a ${roadStep.toFixed(2)} m, chi cammina a ${(lo - STEP).toFixed(2)} m`);
   assert.ok(nose > hi, `muso delle auto ferme a ${nose.toFixed(2)} m, il marciapiede finisce a ${hi.toFixed(2)} m`);
 });
 test('pedoni: vicino alle rotonde non ci sono (le auto che girano tagliano il marciapiede, quelle dritte si spostano verso il bordo)', () => {

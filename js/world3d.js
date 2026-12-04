@@ -19,7 +19,7 @@ export const STYLES = {
 };
 const colorMix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 /** pedoni sul marciapiede (layout3d.PED_LAT, 4,45 m): fuori dai mezzi della strada, dallo scenario e dalle auto ferme agli incroci. Prima camminavano a 7-12 m, dentro case, palazzi e alberi. */
-export const pedLat = m => m.side * PED_LAT;
+export const pedLat = m => m.side * (PED_LAT + (m.dodge || 0));      // dodge (scene.js, negativo): un passo verso la strada per girare attorno a chi sta fermo
 /** quota (sopra la mezzeria) di un'auto di rotonda o immissione: sulla piazza o sulla strada laterale (sideY), sennò sull'asfalto */
 export const autoY = (c, d, sideY) => c.kind === 'ring' || Math.abs(c.m) > ROAD_HALF ? sideY(d, c.m) : 0.05;
 
@@ -113,7 +113,7 @@ void main(){
   }
   _dispose(g) { this.world.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   _killBubble(b) { if (!b) return; if (b.parent) b.parent.remove(b); if (b.material) { if (b.material.map) b.material.map.dispose(); b.material.dispose(); } }
-  clearActors() { for (const o of this.movObj.values()) this.actors.remove(o.g); this.movObj.clear(); for (const o of this.cross.values()) this.actors.remove(o); this.cross.clear(); if (this.rider) { this.actors.remove(this.rider.g); this.rider = null; } for (const b of this.birds) this.actors.remove(b.g); this.birds = []; this.sig = ''; if (this.fp) { this.persp.remove(this.fp); this.fp = null; } }
+  clearActors() { for (const o of this.movObj.values()) this.actors.remove(o.g); this.movObj.clear(); if (this.people) { for (const g of this.people.values()) this.actors.remove(g); this.people.clear(); } for (const o of this.cross.values()) this.actors.remove(o); this.cross.clear(); if (this.rider) { this.actors.remove(this.rider.g); this.rider = null; } for (const b of this.birds) this.actors.remove(b.g); this.birds = []; this.sig = ''; if (this.fp) { this.persp.remove(this.fp); this.fp = null; } }
   _groundColor(d, lat, row) {
     const env = this.envOf(d), env2 = this.envOf(d + 40), base = GROUND[env] || GROUND.country, other = GROUND[env2] || base, ch = Math.floor(d / 8 + lat / 10) % 2 ? 0 : 1;
     if (Math.abs(lat) < 6) return new THREE.Color(env === 'city' ? 0x6a6a7a : 0x8a8a70);
@@ -248,6 +248,32 @@ void main(){
     for (const [c, g] of this.chunks) if (c < a - 1 || c > b + 1) { this._dispose(g); this.chunks.delete(c); }
   }
   /* ---------- attori ---------- */
+  /** persone (patch «movimento», scelta di Elia «strisce + persone ferme»): chi attraversa sulle strisce e chi sta fermo sul bordo (fermata, bar, chiacchiere, cane) */
+  _personObj(key, sh, dog) {
+    this.people = this.people || new Map(); let g = this.people.get(key); if (g) return g;
+    g = this.style.sprite ? M.sprite(this.sprites.ped(sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(sh), dog); g.visible = false; this.actors.add(g); this.people.set(key, g); return g;
+  }
+  _updatePeople() {
+    const T = G.TRACK, dist = V.dist, st = this.style, seen = new Set();
+    const put = (key, sh, dog, z, lat, face, walk) => {
+      const rel = ((z - dist + T / 2) % T + T) % T - T / 2; if (rel < -30 || rel > st.view * 0.7 || G.hiddenAt(z)) return;
+      const d = dist + rel, g = this._personObj(key, sh, dog), f = this.path.frame(d, lat), sy = this.surfY(d, f.x, f.z); seen.add(key); g.visible = true;
+      g.position.set(f.x, sy != null ? sy : Math.abs(lat) > ROAD_HALF ? f.y + groundH(d, lat, st.amp, st.quant, st.W) : f.y + 0.05, f.z);
+      if (!st.sprite) { g.rotation.y = f.yaw + face; const sw = walk ? Math.sin(V.time * 6 + key.length) : 0; if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * 0.6; }); }
+    };
+    if (V.traffic) {
+      // sulle strisce: guarda dove va (dall'altra parte della strada), le gambe si muovono solo mentre attraversa
+      for (const p of G.crossPeds) if (p.st !== 'gone' && G.junctionOn(p.jn)) put('x' + p.k, p.sh, false, p.zc, p.x, p.from * Math.PI / 2, p.st === 'cross');
+      for (const q of G.idlers) {
+        if (this.envOf(q.z) !== q.th && q.kind === 'bar') continue;
+        for (let i = 0; i < q.n; i++) {
+          const dz = (i - (q.n - 1) / 2) * (q.kind === 'bar' ? 0.9 : 0.7), face = q.kind === 'bus' ? -q.side * Math.PI / 2 : i % 2 ? Math.PI : 0;     // alla fermata guardano la strada, gli altri si guardano
+          put('i' + q.k + '_' + i, q.sh[i], q.kind === 'dog' && i === 0, q.z + dz, q.side * (PED_LAT + 0.35), face, false);
+        }
+      }
+    }
+    if (this.people) for (const [k, g] of this.people) if (!seen.has(k)) g.visible = false;
+  }
   _moverObj(m) {
     let o = this.movObj.get(m); if (o) return o; const st = this.style, S = this.sprites; let g;
     const hex = n => '#' + (n >>> 0).toString(16).padStart(6, '0'), cs = typeof m.col === 'string' ? m.col : hex(m.col);
@@ -261,7 +287,8 @@ void main(){
     const T = G.TRACK, dist = V.dist, st = this.style;
     for (const m of G.movers) {
       const o = this.movObj.get(m); if (!V.traffic) { if (o) o.g.visible = false; continue; }
-      let zabs = m.z0 + m.vel * V.time; zabs = ((zabs % T) + T) % T; const rel = ((zabs - dist + T / 2) % T + T) % T - T / 2;
+      if (!G.moverOn(m)) { if (o) o.g.visible = false; continue; }             // dic 2026: i mezzi guidano da soli (js/traffic.js); chi non è sulla strada non si disegna
+      const zabs = m.s, rel = ((zabs - dist + T / 2) % T + T) % T - T / 2, back = m.dir ? m.dir < 0 : m.vel < 0;
       if (rel < -30 || rel > st.view * 0.8 || G.hiddenAt(zabs)) { if (o) o.g.visible = false; continue; }
       const d = dist + rel, env = this.envOf(d);
       if (m.type === 'tractor' && env !== 'country') { if (o) o.g.visible = false; continue; }
@@ -271,11 +298,17 @@ void main(){
       const lat = m.type === 'ped' ? pedLat(m) : G.moverLane(m, rel) * ROAD_HALF, f = this.path.frame(d, lat);
       const sy = this.surfY(d, f.x, f.z);              // sopra le strisce di incroci e rotonde (10,5 cm sopra la strada) nessuno affonda
       g.position.set(f.x, m.type === 'ped' ? (sy != null ? sy : f.y + groundH(d, lat, st.amp, st.quant, st.W)) : Math.max(f.y + 0.05, sy != null ? sy : -Infinity), f.z);
-      if (!st.sprite && g.userData.wheels) g.userData.wheels.forEach(w => { w.rotation.x = Math.abs(m.vel) * V.time / 0.43; });
-      if (!st.sprite) { g.rotation.y = f.yaw + (m.vel < 0 ? Math.PI : 0); const sw = Math.sin(V.time * (m.type === 'ped' ? 6 : 8) + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
+      if (!st.sprite && g.userData.wheels) g.userData.wheels.forEach(w => { w.rotation.x = (m.dir ? m.s * m.dir : Math.abs(m.vel) * V.time) / 0.43; });     // le ruote girano con la strada fatta: da fermi stanno ferme
+      if (!st.sprite && g.userData.leg2) {                 // ciclisti del gioco: pedalano coi loro giri, in piedi in salita, a uovo in discesa
+        const u = g.userData; M.pedal(u, m.tuck ? Math.PI / 2 : m.phase, !!m.stand);
+        u.lean.rotation.z = m.stand ? Math.sin(m.phase) * 0.1 : 0; u.torso.rotation.x = m.tuck ? 0.95 : m.stand ? 0.35 : 0.55; u.torso.position.set(0, m.stand ? 1.12 : 0.95, m.stand ? -0.02 : -0.15);
+      }
+      // la direzione del muso segue lo spostamento di lato (sorpassi, rientri) invece di scivolare dritta
+      if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * clamp(m.hd || 0, -0.5, 0.5); const sw = m.phase != null ? Math.sin(m.phase) : m.type === 'bike' || m.type === 'tractor' ? 0 : Math.sin(V.time * 6 + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
       else if (m.type === 'ped') g.position.y += Math.abs(Math.sin(V.time * 6 + m.k)) * 0.05;
       if (m.honkUntil > V.time) { if (!ob.honk) { ob.honk = M.bubbleSprite('BEEP!', '#ffd24a'); ob.honk.position.set(0, 2.9, 0); g.add(ob.honk); } } else if (ob.honk) { this._killBubble(ob.honk); ob.honk = null; }
     }
+    this._updatePeople();
     // auto delle rotonde e delle immissioni
     for (const c of G.autos) {
       let o = this.cross.get(c); const T3 = G.TRACK, rel = (((c.z - dist + T3 / 2) % T3) + T3) % T3 - T3 / 2;
@@ -298,7 +331,7 @@ void main(){
   }
   /** true se un pedone alla distanza d starebbe vicino a una rotonda: lì le auto che girano tagliano il marciapiede e quelle che vanno dritto
    *  si spostano verso il bordo per passare accanto all'isola (scene.js islandLane, entro 24 m dal centro) */
-  pedHidden(d) { const T = G.TRACK; return G.features.some(f => f.type === 'round' && Math.abs(((d - f.zc + T / 2) % T + T) % T - T / 2) < 25); }
+  pedHidden(d) { const T = G.TRACK; return G.features.some(f => f.type === 'round' && Math.abs(((d - f.zc + T / 2) % T + T) % T - T / 2) < 30); }      // 30 m: le auto che escono dalla rotonda tornano alla loro riga entro ~25 m
   /** quota di un'auto sulla strada laterale o sulla piazza della rotonda: la strada disegnata sotto di lei; se lì non c'è ancora, il terreno + 10,5 cm */
   _sideCarY(d, lat, f) { const s = this.surfY(d, f.x, f.z); return s != null ? s : f.y + this.sideY(d, lat); }
   /** quota di un'auto di rotonda o immissione: sulla strada laterale/piazza, oppure sull'asfalto della strada (mai sotto una striscia che ci passa sopra) */
@@ -340,6 +373,8 @@ void main(){
     this.fpCc = { cv, tex, scr, body, sig: '' };
     this.persp.add(g); this.fp = g;
   }
+  /** obiettivo della camera prospettica (gradi): cambia solo quando serve */
+  _fov(v) { if (this.fov0 == null) this.fov0 = this.persp.fov; v = v ?? this.fov0; if (this.persp.fov !== v) { this.persp.fov = v; this.persp.updateProjectionMatrix(); } }
   _drawCc() {
     const c = this.fpCc, v = V.ccView; if (!c) return; c.body.visible = !!v; if (!v) return;
     const sig = v.cells.map(x => x.value).join('|') + '#' + v.page + '/' + v.pages; if (sig === c.sig) return; c.sig = sig;
@@ -354,15 +389,22 @@ void main(){
     c.tex.needsUpdate = true;
   }
   _animateRider(dt, p) {
-    const R = this.rider, g = R.g, jump = V.jump / 20 * 0.9, lat = V.lat * 0.7 * ROAD_HALF, f = this.path.frame(V.dist, lat), sy = this.surfY(V.dist, f.x, f.z);
-    g.position.set(f.x, Math.max(f.y + 0.06, sy != null ? sy + 0.01 : -Infinity) + jump + 0.03 * Math.abs(Math.sin(V.phase * 2)), f.z);     // sugli incroci e sulle rotonde non affonda nella striscia
+    const R = this.rider, g = R.g, lat = V.lat * 0.7 * ROAD_HALF, f = this.path.frame(V.dist, lat), sy = this.surfY(V.dist, f.x, f.z);
+    // salto vero in metri (20 cm, V.hop); niente più rimbalzo a ogni pedalata (patch «movimento»)
+    g.position.set(f.x, Math.max(f.y + 0.06, sy != null ? sy + 0.01 : -Infinity) + (V.hop || 0), f.z);     // sugli incroci e sulle rotonde non affonda nella striscia
+    // piega vera in curva: tan(angolo) = v²·curvatura / g, dalla strada 3D davanti e dietro (curva a sinistra = imbardata che cresce = piega a sinistra); più un filo quando si cambia riga
+    const ya = this.path.frame(V.dist + 4, lat).yaw, yb = this.path.frame(V.dist - 4, lat).yaw, k = Math.atan2(Math.sin(ya - yb), Math.cos(ya - yb)) / 8, v = V.speed || 0;
+    const leanT = clamp(-Math.atan(v * v * k / 9.81) + (V.latV || 0) * 0.7 * ROAD_HALF * 0.12, -0.6, 0.6);
+    this.leanRad = (this.leanRad || 0) + (leanT - (this.leanRad || 0)) * Math.min(1, dt * 4); V.leanRad = this.leanRad;
     const vis = V.cam !== 'first' && !(V.inv > 0 && ((V.time * 10) | 0) % 2);          // nel gioco lampeggia dopo un urto
     if (R.sprite) { if ((this.tick & 3) === 0) { const cv = G.riderCanvas(); if (cv) { this.riderTex.image = cv; this.riderTex.needsUpdate = true; } } g.visible = vis; return; }
-    g.rotation.y = f.yaw; const u = g.userData; u.lean.rotation.z = clamp(V.lean, -1.2, 1.2) * 0.35;
-    const stand = V.running && V.slope > 4.5, tuck = V.slope < -2.5, ph = V.running ? V.phase : 0, gn = V.gesture ? V.gesture.name : '', gt = V.gesture ? V.gesture.t : 0;
-    u.legs.forEach((l, i) => { l.rotation.x = V.jump > 1 ? 0.3 : Math.sin(ph + i * Math.PI) * 0.7; });
+    g.rotation.y = f.yaw; const u = g.userData;
+    const stand = V.running && !!V.stand, tuck = V.running && !!V.tuck, air = (V.hop || 0) > 0.02, ph = air ? Math.PI / 2 : V.phase, gn = V.gesture ? V.gesture.name : '', gt = V.gesture ? V.gesture.t : 0;
+    // in piedi la bici dondola sotto al corpo a ogni pedalata (in volata di più); seduti resta ferma
+    u.lean.rotation.z = this.leanRad + (stand ? Math.sin(ph) * (V.sprint ? 0.16 : 0.1) : 0);
+    M.pedal(u, ph, stand);
     u.wheels.forEach(w => { w.rotation.x = V.dist / 0.43; });
-    u.torso.rotation.x = tuck ? 0.85 : stand ? 0.35 : 0.55; u.torso.position.y = stand ? 1.15 : 0.95; u.torso.rotation.z = Math.sin(ph) * (stand ? 0.1 : 0.04);
+    u.torso.rotation.x = tuck ? 0.95 : stand ? (V.sprint ? 0.5 : 0.35) : 0.55; u.torso.position.set(0, stand ? 1.12 : tuck ? 0.92 : 0.95, stand ? -0.02 : -0.15); u.torso.rotation.z = stand ? -Math.sin(ph) * 0.08 : 0;
     u.armL.rotation.set(-0.95, 0, 0); u.armR.rotation.set(-0.95, 0, 0); u.head.rotation.set(0, 0, 0); u.bottle.visible = false;
     if (gn === 'wave' || gn === 'thumbs') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 14) * 0.4 * (gn === 'wave' ? 1 : 0)); }
     else if (gn === 'cheer' || gn === 'stretch') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 12) * 0.3); u.armL.rotation.set(-3.0, 0, -Math.sin(gt * 12) * 0.3); }
@@ -388,19 +430,28 @@ void main(){
     const rp = P.frame(dist, lat);
     if (V.cam === 'first') {
       this._fpRig(); this.fp.visible = true; this._drawCc(); const eye = P.frame(dist + 0.3, lat), la = P.frame(dist + 22, lat * 0.5);
-      this.persp.position.set(eye.x, eye.y + 1.45 + V.jump / 20 * 0.9, eye.z); this.persp.lookAt(la.x, la.y + 1.1, la.z); this.persp.rotateZ(clamp(V.lean, -1.2, 1.2) * 0.14);
-      this.fp.rotation.z = Math.sin(V.phase) * 0.02; this.fp.position.y = Math.abs(Math.sin(V.phase * 2)) * 0.012; this.sky.visible = true; this.sun.target.position.copy(this.persp.position);
+      // «come in sella» (scelta di Elia): occhi a 1,5 m (più su in piedi), il salto vero, la testa che piega con la bici in curva; seduti niente sobbalzi
+      const stand = V.running && !!V.stand; this._fov();
+      this.persp.position.set(eye.x, eye.y + (stand ? 1.62 : 1.5) + (V.hop || 0), eye.z); this.persp.lookAt(la.x, la.y + 1.1, la.z); this.persp.rotateZ(-(this.leanRad || 0) * 0.7);
+      this.fp.rotation.z = stand ? Math.sin(V.phase) * 0.05 : 0; this.fp.position.y = 0; this.sky.visible = true; this.sun.target.position.copy(this.persp.position);
     } else {
       if (this.fp) this.fp.visible = false;
       if (st.ortho) {
         cam = this.ortho; const dd = 60, c = Math.cos(f.yaw), s = Math.sin(f.yaw), ox = -0.7 * dd, oz = -0.7 * dd; const tx = rp.x + (ox * c + oz * s), tz = rp.z + (-ox * s + oz * c), ty = rp.y + dd * 0.85;
         if (!this.camInit) { this.camPos.set(tx, ty, tz); this.camInit = true; } else this.camPos.lerp(new THREE.Vector3(tx, ty, tz), Math.min(1, dt * 4));
         this.ortho.position.copy(this.camPos); this.ortho.lookAt(rp.x, rp.y + 1, rp.z); this.sky.visible = false; this.sun.target.position.set(rp.x, rp.y, rp.z);
-      } else {
-        const back = st.sprite ? 9 : 6.4, high = st.sprite ? 4.0 : 3.2, cp = P.frame(dist - back, lat * 0.7), la = P.frame(dist + 16, lat * 0.5);
-        const target = new THREE.Vector3(cp.x, cp.y + high, cp.z);
+      } else if (st.sprite) {
+        this._fov();
+        const cp = P.frame(dist - 9, lat * 0.7), la = P.frame(dist + 16, lat * 0.5), target = new THREE.Vector3(cp.x, cp.y + 4.0, cp.z);
         if (!this.camInit) { this.camPos.copy(target); this.camInit = true; } else this.camPos.lerp(target, Math.min(1, dt * 7));
         this.persp.position.copy(this.camPos); this.persp.lookAt(la.x, la.y + 1.4, la.z); this.sky.visible = true; this.sun.target.position.copy(this.camPos);
+      } else {
+        // «moto TV» (scelta di Elia): la moto delle riprese 7 m dietro e un po' a sinistra, bassa, con l'obiettivo un po' lungo; ti segue con un filo di ritardo e ondeggia piano
+        this._fov(48);
+        const sway = Math.sin(V.time * 0.23) * 0.7, mx = clamp(lat - 2.3 + sway, -ROAD_HALF + 0.6, ROAD_HALF - 0.6), cp = P.frame(dist - 7, mx), la = P.frame(dist + 3, lat);
+        const target = new THREE.Vector3(cp.x, cp.y + 1.9 + Math.sin(V.time * 0.31) * 0.15, cp.z);
+        if (!this.camInit) { this.camPos.copy(target); this.camInit = true; } else this.camPos.lerp(target, Math.min(1, dt * 3));
+        this.persp.position.copy(this.camPos); this.persp.lookAt(la.x, la.y + 1.0, la.z); this.sky.visible = true; this.sun.target.position.copy(this.camPos);
       }
     }
     if (shake) cam.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));

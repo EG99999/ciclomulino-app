@@ -3,8 +3,8 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as G from '../js/scene.js';
 
-function drive(seconds, speed, { auto = true, jumpAt = null } = {}) {
-  const V = G.V; Object.assign(V, { dist: 0, lat: 0, latT: 0, jump: 0, jumpT: -1, hitT: 0, shake: 0, running: true, auto, events: [] });
+function drive(seconds, speed, { auto = true, jumpAt = null, lat = 0 } = {}) {
+  const V = G.V; Object.assign(V, { dist: 0, lat, latT: lat, jump: 0, jumpT: -1, hitT: 0, shake: 0, running: true, auto, events: [] });
   const ev = []; const dt = 1 / 60;
   for (let t = 0; t < seconds; t += dt) { V.dist += speed * dt; G.updateWorld(dt); ev.push(...G.drainEvents()); }
   return ev;
@@ -15,22 +15,29 @@ test('modalità automatica: nessuna caduta su 3 giri di strada (≈ 8 m/s e 14 m
   for (const sp of [5, 8, 14]) { const ev = drive(3600 * 1.5 / sp, sp); assert.equal(count(ev, 'hit'), 0, 'colpi a ' + sp + ' m/s'); assert.ok(count(ev, 'hop') > 3, 'salti a ' + sp); }
 });
 test('modalità tastiera: se non fai nulla colpisci buche e lavori', () => {
-  const ev = drive(400, 8, { auto: false }); assert.ok(count(ev, 'hit') >= 3, 'colpi: ' + count(ev, 'hit'));
+  // dic 2026: sulla riga di chi pedala (a un metro dal bordo), dove ci sono le buche e il cantiere stretto sul bordo
+  const ev = drive(400, 8, { auto: false, lat: G.V.rest }), lav = ev.filter(e => e.type === 'hit' && (e.what === 'works' || e.what === 'pothole')).length;
+  assert.ok(lav >= 3, 'colpi a buche e lavori: ' + lav);
 });
 
 /* ---- traffico: precedenza al ciclista in allenamento, tutto vale nel gioco ---- */
 const wrap = d => ((d + 1800) % 3600 + 3600) % 3600 - 1800;
-function driveTraffic(seconds, speed, auto, input = null) {
-  const V = G.V; Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, hitT: 0, shake: 0, inv: 0, running: true, auto, traffic: true, hazards: true, time: 0, speed, events: [] });
+/** strada libera attorno a z: i mezzi (che guidano da soli) si spostano dall'altra parte del giro */
+function clearRoad(z) { G.movers.filter(m => m.type !== 'ped').forEach((m, i) => Object.assign(m, { s: ((z + 1200 + i * 40) % 3600 + 3600) % 3600, active: false, st: 'line', chain: null })); }
+function driveTraffic(seconds, speed, auto, input = null, free = false) {
+  G.resetTraffic(); if (free) clearRoad(0);
+  const V = G.V; Object.assign(V, { dist: 0, lat: V.rest, latT: V.rest, latV: 0, jump: 0, jumpT: -1, hitT: 0, shake: 0, inv: 0, running: true, auto, traffic: true, hazards: true, time: 0, speed, vSolo: speed, capV: Infinity, events: [] });
   for (const x of G.crossers) x.hold = 0;
   const out = { overlaps: 0, hits: [] }, dt = 1 / 60, HW = { car: 0.3, bike: 0.12, tractor: 0.36 };
   for (let t = 0; t < seconds; t += dt) {
-    V.time += dt; V.dist += speed * dt; if (input != null) V.latT = input; G.updateWorld(dt); out.hits.push(...G.drainEvents().filter(e => e.type === 'hit'));
+    // dic 2026: in allenamento il ciclista frena davanti a chi non si può superare (frenata virtuale, V.capV) come fa la seduta
+    V.time += dt; V.speed = Math.min(speed, V.capV ?? Infinity); V.dist += V.speed * dt; if (input != null) V.latT = input; G.updateWorld(dt); out.hits.push(...G.drainEvents().filter(e => e.type === 'hit'));
     const R = V.lat * 0.7;
+    if (auto && (G.trafficState().rider.ghost || 0) > 0) continue;       // dopo 8 s di frenata si passa attraverso chi blocca (scelta di Elia, come in Zwift): lì il contatto è voluto
     for (const x of G.crossers) if (Math.abs(wrap(x.zc - V.dist)) < 1.6 && Math.abs(G.crosserU(x) * 1.2 - R) < 0.33) out.overlaps++;
     for (const c of G.autos) if (c.vis && Math.abs(wrap(c.z - V.dist)) < 1.8 && Math.abs(c.m / 3.8 - R) < 0.35) out.overlaps++;
     for (const h of G.hazards) if (h.type === 'island' && Math.abs(wrap(h.z - V.dist)) < 2.2 && Math.abs(R - h.lane) < h.w / 2 + 0.08) out.overlaps++;
-    for (const m of G.movers) { const hw = HW[m.type]; if (!hw) continue; const rel = G.moverRel(m); if (Math.abs(rel) < 1.8 && Math.abs(G.moverLane(m, rel) - R) < hw + 0.05) out.overlaps++; }
+    for (const m of G.movers) { const hw = HW[m.type]; if (!hw || !G.moverOn(m)) continue; const rel = G.moverRel(m); if (Math.abs(rel) < 1.8 && Math.abs(G.moverLane(m, rel) - R) < hw + 0.05) out.overlaps++; }
   }
   return out;
 }
@@ -38,7 +45,8 @@ test('allenamento: auto, ciclisti, trattori e auto agli incroci non toccano mai 
   for (const sp of [3, 6, 9, 14]) { const r = driveTraffic(3600 * 1.3 / sp, sp, true); assert.equal(r.hits.length, 0, 'colpi a ' + sp + ' m/s'); assert.equal(r.overlaps, 0, 'sovrapposizioni a ' + sp + ' m/s'); }
 });
 test('allenamento: il ciclista sta a destra (corsia positiva) quando la strada è libera', () => {
-  driveTraffic(20, 8, true); assert.ok(G.V.lat > 0.3 && G.V.lat < 0.7, 'lat ' + G.V.lat);
+  driveTraffic(20, 8, true, null, true); const x = G.V.lat * 0.7 * 3.8;      // dic 2026: come un ciclista vero, a circa un metro dal bordo destro (prima a metà corsia)
+  assert.ok(Math.abs(G.V.lat - G.V.rest) < 0.05 && x > 2.5 && x < 3.1, 'lat ' + G.V.lat + ' (' + x.toFixed(2) + ' m)');
 });
 
 /* ---- incroci: semafori, stop, precedenze, auto che aspettano in coda ---- */
@@ -47,17 +55,17 @@ const saveCars = () => G.crossers.map(c => ({ c, u: c.u, wait: c.wait, stopped: 
 const restoreCars = saved => { for (const q of saved) Object.assign(q.c, { u: q.u, wait: q.wait, stopped: q.stopped, sw: q.sw }); };
 test('allenamento: l\'auto che deve attraversare lascia passare il ciclista (senza la regola ci sarebbe stato lo scontro)', () => {
   const jn = J('yield'), x = carsOf(jn).find(c => c.d === 1 && !c.lead), speed = 8, saved = saveCars();
-  // un momento in cui sulla strada principale non passa nessuno vicino all'incrocio (dic 2026: l'auto laterale aspetta anche il traffico, non solo il ciclista)
-  const quiet = (() => { for (let T = 0; T < 4000; T += 1) { if (G.movers.filter(m => m.type !== 'ped').every(m => { for (let t = 1.5; t <= 3.5; t += 0.25) if (Math.abs(wrap(m.z0 + m.vel * (T + t) - jn.zc)) < 50) return false; return true; })) return T; } throw new Error('nessun momento tranquillo'); })();      // conta solo quando l'auto è alla linea (circa 2,5 s)
+  // sulla strada principale non passa nessuno vicino all'incrocio (l'auto laterale aspetta anche il traffico, non solo il ciclista): i mezzi si spostano dall'altra parte del giro
   const run = auto => {
+    G.resetTraffic(); clearRoad(jn.zc);
     for (const c of G.crossers) Object.assign(c, { wait: 999, stopped: true, sw: 0 });
     Object.assign(x, { wait: 0, vx: 1.3, u: 0.25 - 1.3 * (30 + x.zc - jn.zc) / speed });       // senza regola arriverebbe in mezzo alla strada proprio quando passa il ciclista (sulla sua corsia della strada laterale, x.zc)
-    const V = G.V; Object.assign(V, { dist: jn.zc - 30, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto, traffic: true, hazards: false, time: quiet, speed, events: [] }); V._ld = null;
+    const V = G.V; Object.assign(V, { dist: jn.zc - 30, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto, traffic: true, hazards: false, time: 0, speed, events: [] }); V._ld = null;
     let overlaps = 0; const dt = 1 / 60;
     for (let t = 0; t < 8; t += dt) { V.time += dt; V.dist += speed * dt; G.updateWorld(dt); G.drainEvents(); if (Math.abs(x.zc - V.dist) < 1.6 && Math.abs(x.u * 1.2 - V.lat * 0.7) < 0.33) overlaps++; }
     return overlaps;
   };
-  const senza = run(false), con = run(true); restoreCars(saved);
+  const senza = run(false), con = run(true); restoreCars(saved); G.resetTraffic();
   assert.ok(senza > 0, 'controllo: senza la regola l\'auto è sulla traiettoria'); assert.equal(con, 0, 'con la regola l\'auto aspetta alla linea e il ciclista passa');
 });
 test('allenamento: il semaforo si fa trovare verde e nessuna auto laterale è in mezzo alla strada quando passi', () => {
@@ -164,19 +172,20 @@ test('partenza libera, gioco: partendo in mezzo a un incrocio o addosso a un\'au
   for (const jn of G.junctions) {
     const x = carsOf(jn).find(c => c.d === 1 && !c.lead);
     for (const zone of [false, true]) {
+      G.resetTraffic(); clearRoad(jn.zc);                                          // sulla strada nessuno per cui l'auto laterale debba aspettare
       for (const c of G.crossers) Object.assign(c, { wait: 999, stopped: true, sw: 0 });
       startAt(jn.zc - 5, { lat: 0, zone }); Object.assign(x, { wait: 0, vx: 1.3, u: -1.3 * 0.625 }); jn.prev = 0;      // l'auto arriva in mezzo alla strada proprio mentre si passa
       const n = runFrames(1.5).filter(e => e.type === 'hit').length;
       if (!zone) assert.ok(n >= 1, 'controllo: senza zona libera l\'auto a ' + jn.zc + ' investe'); else assert.equal(n, 0, 'con la zona libera nessuno scontro a ' + jn.zc);
     }
   }
-  restoreCars(saved);
+  restoreCars(saved); G.resetTraffic();
   for (const m of G.movers) {
-    if (m.type === 'ped') continue;
+    if (m.type === 'ped' || !m.active) continue;                    // dic 2026: i mezzi si muovono da soli (js/traffic.js); conta chi è sulla strada adesso
     for (const zone of [false, true]) {
-      startAt(m.z0 - 0.5, { lat: 0, zone }); G.V.time = 0.001; G.V.lat = G.V.latT = G.moverLane(m, 0) / 0.7;
+      startAt(m.s - 0.5, { lat: 0, zone }); G.V.time = 0.001; G.V.lat = G.V.latT = G.moverLane(m) / 0.7;
       const n = runFrames(0.3, 0).filter(e => e.type === 'hit').length;
-      if (!zone) assert.ok(n >= 1, 'controllo: senza zona libera ' + m.type + ' a ' + m.z0 + ' colpisce'); else assert.equal(n, 0, m.type + ' a ' + m.z0 + ' non colpisce se si parte lì');
+      if (!zone) assert.ok(n >= 1, 'controllo: senza zona libera ' + m.type + ' a ' + m.s.toFixed(0) + ' colpisce'); else assert.equal(n, 0, m.type + ' a ' + m.s.toFixed(0) + ' non colpisce se si parte lì');
     }
   }
 });
@@ -205,7 +214,7 @@ test("rotonda, allenamento: chi gira aspetta il ciclista prima di entrare nelle 
 test("rotonda: nel gioco l isola si urta e costa una vita, in allenamento ci si passa accanto senza toccarla", () => {
   const f = F1("round"), sv = saveAutos();
   for (const [auto, lat, atteso] of [[false, -0.36, true], [true, 0.5, false]]) {
-    for (const a of autosOf(f)) a.phi = 0;
+    G.resetTraffic(); clearRoad(f.zc); for (const a of autosOf(f)) a.phi = 0;      // nessun mezzo che ti urti prima (poi si è invulnerabili per 1,2 s e l'isola non conterebbe)
     startAt(f.zc - 70, { auto, lat }); G.V.hazards = true;
     const n = runFrames(10).filter(e => e.type === "hit" && e.what === "island").length;
     assert.equal(n > 0, atteso, (auto ? "allenamento" : "gioco") + ": colpi all isola " + n);

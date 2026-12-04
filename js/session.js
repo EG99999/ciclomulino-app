@@ -111,7 +111,7 @@ export class Session {
    * Restituisce il setpoint (W) da mandare al trainer.
    */
   update(dt, input) {
-    const { power = 0, hr = null, connected = true, grade = null } = input;
+    const { power = 0, hr = null, connected = true, grade = null, draft = 0, capV = Infinity } = input;      // draft: scia (0…0,3); capV: frenata virtuale dietro a chi non si può superare (m/s)
     // la cadenza può mancare (null/NaN): alcuni trainer non la mandano. In quel caso decidono i watt e la logica ERG sulla cadenza resta ferma
     const cadKnown = Number.isFinite(input.cad), cad = cadKnown ? input.cad : 0;
     if (this.started && !this.done && !connected && !this.paused) this.pause('trainer');
@@ -139,8 +139,12 @@ export class Session {
     if (active) {
       this.t += dt; this.stepT += dt; this.rampT += dt;
       this.grade = s.grade != null ? s.grade : (grade != null ? grade : s.slope);   // pendenza forzata dal coach > percorso reale > generata dal workout
-      const tgt = speedFor(power, this.grade);                       // inerzia: in accelerazione segue in ~1 s; smettendo di pedalare prosegue e rallenta (almeno 0,35 m/s² e circa 2,5 s di costante), poi si ferma
+      const tgt = speedFor(power, this.grade, 1 - clamp(draft, 0, 0.3));   // inerzia: in accelerazione segue in ~1 s; smettendo di pedalare prosegue e rallenta (almeno 0,35 m/s² e circa 2,5 s di costante), poi si ferma
+      this.vSolo = draft > 0 ? speedFor(power, this.grade) : tgt;      // la velocità che avresti da solo, senza scia né frenata (al traffico serve per decidere se sorpassare: chi ti tira non lo superi solo perché in scia vai più forte)
+      const was = this.speed;
       if (tgt >= this.speed) this.speed += (tgt - this.speed) * (1 - Math.exp(-dt / 1.0)); else this.speed = Math.max(tgt, this.speed - Math.max(0.35, (this.speed - tgt) / 2.5) * dt);
+      // frenata virtuale (Elia, 4 dic 2026): dietro a ciò che non si può superare si rallenta in fretta (5 m/s²) fino alla velocità permessa; i watt non cambiano, solo km/h e distanza
+      if (this.speed > capV) this.speed = Math.max(capV, Math.min(this.speed, was - 5 * dt));
       this.stepDist += this.speed * dt; this.dist += this.speed * dt;
       // fine step
       const over = s.d != null ? this.stepT >= s.d : this.stepDist >= s.dist;

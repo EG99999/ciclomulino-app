@@ -324,7 +324,7 @@ function keysStep(dt) {
   A.keyPower = over ? 0 : clamp(A.keyPower + (up ? 190 : dn ? -240 : -30) * dt, 0, 480);
   const t = A.trainer; if (t && t.kind === 'sim') { t.manual = A.keyPower; t.pedaling = A.keyPower > 4; t.cadBase = 55 + A.keyPower * 0.13; }
   const steer = ((k.has('ArrowRight') || k.has('KeyD')) ? 1 : 0) - ((k.has('ArrowLeft') || k.has('KeyA')) ? 1 : 0);
-  G.V.latT = over ? G.V.rest : steer || G.V.rest;                     // senza tasti il ciclista torna sulla corsia di destra
+  G.V.latT = over || !steer ? G.V.rest : steer > 0 ? 1.15 : -1;      // senza tasti torna sulla sua riga (a un metro dal bordo); a destra fino al bordo, a sinistra nell'altra corsia
 }
 
 /* ---------- gioco (modalità tastiera): 3 vite, checkpoint, game over. Gli allenamenti non hanno mai scontri. ---------- */
@@ -684,7 +684,7 @@ function logicTick() {
       if (A.mode === 'keys') keysStep(h);
       if (A.sim && tr) { tr.tick(h); if (A.hrDev && A.hrDev.tick) A.hrDev.tick(); }
       if (tr && tr.kind === 'ble' && s.started && performance.now() - A.inp.lastData > 4000) { A.inp.power = 0; A.inp.cad = 0; }
-      const target = s.update(h, { power: A.inp.power, cad: A.inp.cadSeen ? A.inp.cad : null, hr: A.inp.hr, connected: !!(tr && tr.connected), grade: A.route ? A.route.gradeAt(A.startDist + s.dist) : null });
+      const target = s.update(h, { power: A.inp.power, cad: A.inp.cadSeen ? A.inp.cad : null, hr: A.inp.hr, connected: !!(tr && tr.connected), grade: A.route ? A.route.gradeAt(A.startDist + s.dist) : null, draft: G.V.traffic && A.mode !== 'keys' ? G.V.draft : 0, capV: A.mode !== 'keys' && G.V.capV != null ? G.V.capV : Infinity });      // scia e frenata virtuale dal traffico (in allenamento)
       if (tr && tr.connected && s.started && !s.done && A.mode !== 'keys' && A.mode !== 'free') {
         // dopo lo stop da fermo il trainer si libera (modalità a pendenza 0%): in ERG a 50 W la potenza resterebbe inchiodata a 50 W e non potresti mai arrivare a quella dello step.
         // Se il trainer non accetta la modalità a pendenza si torna alla ripartenza semplice (basta pedalare 1 s) con l'ERG a 50 W.
@@ -719,9 +719,10 @@ function frame(now) {
 function frameBody(now) {
   const real = Math.min((now - lastDraw) / 1000, 0.1); lastDraw = now;
   const s = A.session, V = G.V;
-  V.time += real;
+  V.time += real; V.ftp = A.ftp;
   if (A.screen !== 'ride') {   // sfondo: il ciclista che pedala, sfocato dietro i menu
-    V.running = true; V.reduced = false; V.speed = 8.6; V.slope = 0; V.cad = 88; V.dist += 8.6 * real; V.phase += 88 / 60 * Math.PI * 2 * real;
+    const dv = Math.min(8.6, V.capV != null ? V.capV : Infinity);      // anche dietro ai menu non si entra nelle auto: si rallenta come in allenamento
+    V.running = true; V.reduced = false; V.vSolo = 8.6; V.speed = dv; V.slope = 0; V.cad = 88; V.dist += dv * real; V.phase += 88 / 60 * Math.PI * 2 * real;
     const cv = d => A.route ? A.route.curveAt(d) : 60 * Math.sin(d * 0.0045) * Math.sin(d * 0.0013 + 1) * (V.env === 'city' ? 0.35 : 1);
     V.curve = cv(V.dist); V.lean += (clamp((cv(V.dist + 12) - cv(V.dist)) / 6, -1, 1) - V.lean) * Math.min(1, real * 3); V.Hc += (74 - V.Hc) * Math.min(1, real * 0.6);
     G.updateGestures(real, V); G.updateWorld(real); G.drainEvents();
@@ -730,7 +731,7 @@ function frameBody(now) {
     V.dist += (s.active ? s.speed * vs : 0); const gap = s.dist + A.startDist - V.dist; V.dist += Math.abs(gap) > 15 ? gap : gap * Math.min(1, real * 6);   // distanza fluida a 60 FPS; uno scarto grande (partenza, ripartenza) è un salto, non una corsa all'indietro di 170 m
     V.running = s.active; V.reduced = s.erg.reduced && A.mode !== 'keys'; V.prog = s.planPos / Math.max(1, s.totalEst);
     const cadView = A.inp.cadSeen ? A.inp.cad : (A.inp.power > 20 ? 80 : 0);      // senza cadenza dal trainer le gambe girano a un ritmo di riferimento finché ci sono watt
-    V.speed = s.speed; V.slope = s.grade; V.cad = cadView; V.power = A.inp.power; V.hard = st.t === 'interval';
+    V.speed = s.speed; V.vSolo = s.active ? (s.vSolo || s.speed) : 0; V.slope = s.grade; V.cad = cadView; V.power = A.inp.power; V.hard = st.t === 'interval';
     V.phase += cadView / 60 * Math.PI * 2 * real * (s.active ? 1 : 0);
     const curveAt = d => A.route ? A.route.curveAt(d) : 60 * Math.sin(d * 0.0045) * Math.sin(d * 0.0013 + 1) * (V.env === 'city' ? 0.35 : 1);
     V.curve = curveAt(V.dist);
