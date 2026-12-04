@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Gatti Elia
+// Mondo 3D misurato sulla geometria vera dei pezzi di mondo (costruita in Node con un THREE minimo):
+// le auto stanno sulla strada sotto di loro, lo scenario sta sul terreno e fuori dalle strade laterali,
+// i pedoni non entrano negli edifici, la transenna dei lavori è larga quanto quella che il ciclista evita.
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as G from '../js/scene.js';
+import { World3D, STYLES, pedLat } from '../js/world3d.js';
+import * as M from '../js/models3d.js';
+import { Path } from '../js/path3d.js';
+import { CH, ROAD_HALF, DECOR_R, chunkDecor, terrainLats, groundH } from '../js/layout3d.js';
+
+/* ---------- THREE minimo: quanto basta per costruire la geometria in Node ---------- */
+class Color {
+  constructor(r, g, b) { this.isColor = true; if (g === undefined) this.setHex(r && r.isColor ? r.getHex() : typeof r === 'string' ? parseInt(r.slice(1), 16) : (r || 0)); else Object.assign(this, { r, g, b }); }
+  setHex(h) { this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
+  getHex() { return (Math.round(this.r * 255) << 16) + (Math.round(this.g * 255) << 8) + Math.round(this.b * 255); }
+  lerp(c, t) { this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+}
+class Obj3 { constructor() { this.children = []; this.userData = {}; this.position = { set(x, y, z) { Object.assign(this, { x, y, z }); } }; this.scale = { set() {} }; this.center = { set() {} }; } add(...o) { this.children.push(...o); } remove() {} traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); } }
+class Mesh extends Obj3 { constructor(g, m) { super(); this.geometry = g; this.material = m; } }
+class Geo { constructor() { this.attributes = {}; } setAttribute(k, v) { this.attributes[k] = v; } setIndex(i) { this.index = i; } computeVertexNormals() {} dispose() {} }
+globalThis.THREE = { Color, Group: Obj3, Mesh, BufferGeometry: Geo, Float32BufferAttribute: class { constructor(a, n) { this.array = a; this.itemSize = n; } },
+  MeshLambertMaterial: class {}, MeshBasicMaterial: class {}, SpriteMaterial: class { constructor(o) { Object.assign(this, o); } }, Sprite: class extends Obj3 { constructor(m) { super(); this.material = m; } }, DoubleSide: 2 };
+
+/* ---------- un World3D senza WebGL: solo la costruzione dei pezzi di mondo ---------- */
+const V = G.V;
+Object.assign(V, { theme: 'country', hazards: true, traffic: true, clearAt: null });       // ambiente fisso: incroci, rotonde e immissioni ci sono tutti
+function world(key) {
+  const w = Object.create(World3D.prototype);
+  Object.assign(w, { style: STYLES[key], key, path: new Path(null), route: null, sprites: new Proxy({}, { get: () => ({}) }), matV: {}, matM: {}, world: { add() {}, remove() {} }, chunks: new Map() });
+  const cache = new Map(), nc = new Map();
+  w.chunk = c => { if (!cache.has(c)) { const g = w._buildChunk(c), n = g.children.length; w.chunks.set(c, g); cache.set(c, { T: tris(g.children[n - 3]), R: tris(g.children[n - 2]) }); } return cache.get(c); };
+  w.near = d => { const c = Math.floor(d / CH); if (!nc.has(c)) { const a = w.chunk(c - 1), b = w.chunk(c), e = w.chunk(c + 1); nc.set(c, { T: [...a.T, ...b.T, ...e.T], R: [...a.R, ...b.R, ...e.R] }); } return nc.get(c); };   // un incrocio o un'immissione a cavallo di due pezzi sta in uno solo
+  return w;
+}
+function tris(mesh) {
+  const p = mesh.geometry.attributes.position.array, ix = mesh.geometry.index, out = [];
+  for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3; out.push([p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[c], p[c + 1], p[c + 2]]); }
+  return out;
+}
+/** quote di tutte le superfici (triangoli non verticali) sopra/sotto il punto (x, z) */
+function heightsAt(T, x, z) {
+  const out = [];
+  for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of T) {
+    if (x < Math.min(ax, bx, cx) - 1e-6 || x > Math.max(ax, bx, cx) + 1e-6 || z < Math.min(az, bz, cz) - 1e-6 || z > Math.max(az, bz, cz) + 1e-6) continue;
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(det) < 1e-9) continue;
+    const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det, l3 = 1 - l1 - l2;
+    if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue; out.push(l1 * ay + l2 * by + l3 * cy);
+  }
+  return out;
+}
+const top = a => a.length ? Math.max(...a) : NaN;
+
+/* ---------- auto agli incroci, nelle rotonde e nelle immissioni: sulla strada sotto di loro ---------- */
+// Per ogni posizione: c'è asfalto disegnato sotto l'auto, l'auto ci sta sopra, l'asfalto segue il terreno (niente terreno sopra, niente aria sotto).
+function measure(w, d, lat, carY, side, tag = '') {
+  const f = w.path.frame(d, lat), ch = w.near(d), road = top(heightsAt(ch.R, f.x, f.z)), ground = top(heightsAt(ch.T, f.x, f.z)), y = carY(f);
+  const r = { miss: !Number.isFinite(road), car: Math.abs(y - road), tag: tag + ' a ' + d.toFixed(1) + ' m, ' + lat.toFixed(1) + ' m' };
+  if (side && !r.miss) { const s = w.surfY(d, f.x, f.z); r.follow = Math.abs(s - (f.y + w.sideY(d, lat))); if (Number.isFinite(ground)) { r.buried = ground - s; r.air = s - ground; } }
+  return r;
+}
+function check(t, key, rs, lim) {
+  const worst = k => rs.reduce((b, r) => Number.isFinite(r[k]) && r[k] > (b ? b[k] : 0) ? r : b, null), v = k => worst(k) ? worst(k)[k] : 0, at = k => worst(k) ? ' (' + worst(k).tag + ')' : '';
+  const miss = rs.filter(r => r.miss);
+  t.diagnostic(`${key}: ${rs.length} posizioni; auto–asfalto ${v('car').toFixed(3)} m, strada–terreno disegnato ${v('follow').toFixed(3)} m, terreno sopra la strada ${v('buried').toFixed(3)} m, strada sopra il terreno ${v('air').toFixed(3)} m`);
+  assert.equal(miss.length, 0, `${key}: ${miss.length} posizioni senza asfalto sotto l'auto, es. ${miss.slice(0, 3).map(r => r.tag).join('; ')}`);
+  assert.ok(v('car') < lim.car, `${key}: auto staccata dall'asfalto di ${v('car').toFixed(3)} m${at('car')}`);
+  assert.ok(v('follow') < lim.follow, `${key}: la strada laterale si stacca dal terreno di ${v('follow').toFixed(3)} m${at('follow')}`);
+  assert.ok(v('buried') < lim.buried, `${key}: il terreno copre la strada laterale di ${v('buried').toFixed(3)} m${at('buried')}`);
+  assert.ok(v('air') < lim.air, `${key}: la strada laterale sta ${v('air').toFixed(2)} m sopra il terreno${at('air')}`);
+}
+test('auto degli incroci: sempre sulla strada laterale, che segue il terreno anche dove scende (in ogni stile)', t => {
+  const zs = [...new Set(G.crossers.map(x => x.zc))];                         // le corsie vere delle auto (una per senso)
+  for (const key of ['voxel', 'ps1', 'iso', 'hd2d']) {
+    const w = world(key), W = STYLES[key].W, rs = [];
+    for (const d of zs) for (let lat = -43.3; lat <= 43.3; lat += 0.7) if (Math.abs(lat) <= W - 2) rs.push(measure(w, d, lat, f => w._sideCarY(d, lat, f), true));   // in iso oltre il bordo l'auto non si disegna
+    assert.ok(rs.length > 500, key + ': punti ' + rs.length);
+    check(t, key, rs, { car: 0.005, follow: 0.03, buried: 0.01, air: 0.2 });
+  }
+});
+
+/** percorsi veri delle auto di rotonde e immissioni (logica di scene.js) */
+function autoSamples(seconds = 260) {
+  Object.assign(V, { dist: 0, speed: 0, running: false, auto: false, time: 0, lat: 0.5, latT: 0.5, events: [] }); V._ld = null;
+  const out = [], seen = new Set(), dt = 1 / 20;
+  for (let i = 0; i < seconds / dt; i++) { V.time += dt; G.updateWorld(dt); G.drainEvents(); if (i % 4) continue;
+    for (const c of G.autos) { const key = c.k + ':' + Math.round(c.z * 2) + ':' + Math.round(c.m * 2); if (c.vis && !G.hiddenAt(c.z) && !seen.has(key)) { seen.add(key); out.push({ z: c.z, m: c.m, kind: c.kind, st: c.st, c }); } } }
+  return out;
+}
+test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (piazza, curva della strada laterale, corsia di accelerazione, strada)", t => {
+  const S = autoSamples();
+  assert.ok(S.some(s => s.st === 'in') && S.some(s => s.kind === 'ring') && S.some(s => s.st === 'ramp'), 'campioni di tutti i tipi');
+  for (const key of ['voxel', 'ps1', 'hd2d']) {
+    const w = world(key), rs = S.map(s => { const c = { kind: s.kind, m: s.m }; return measure(w, s.z, s.m, f => w._autoY(c, s.z, f), s.kind === 'ring' || Math.abs(s.m) > ROAD_HALF, s.kind + '/' + s.st); });
+    check(t, key, rs, { car: 0.06, follow: 0.1, buried: 0.02, air: 0.25 });        // 0,06: sulla strada la riga di mezzeria è 5 cm più alta dell'asfalto
+  }
+});
+
+/* ---------- scenario ---------- */
+const captured = [];
+for (const k of Object.keys(M.DECOR)) { const fn = M.DECOR[k]; M.DECOR[k] = (m, x, y, z, yaw, kk, side) => { captured.push({ type: k, x, y, z, yaw, k: kk, side }); return fn(m, x, y, z, yaw, kk, side); }; }
+test('scenario: posato sul terreno come lo disegna la mesh (niente alberi sospesi o sepolti)', () => {
+  for (const key of ['voxel', 'ps1', 'iso']) {
+    const w = world(key); let worst = 0, n = 0;
+    for (let c = 0; c < 30; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
+    assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
+  }
+});
+test('scenario: niente alberi, case o animali sulle strade laterali, sulle rotonde e sulle corsie di immissione (dove passano le auto)', () => {
+  const S = autoSamples(), w = world('ps1'), P = w.path, segs = [];
+  for (const x of G.crossers) segs.push([P.frame(x.zc, -43.4), P.frame(x.zc, 43.4)]);                          // auto degli incroci: da un lato all'altro
+  const byCar = new Map(); for (const s of S) { const a = byCar.get(s.c) || []; a.push(P.frame(s.z, s.m)); byCar.set(s.c, a); }
+  for (const pts of byCar.values()) for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) < 4) segs.push([pts[i - 1], pts[i]]);
+  const segD = (p, [a, b]) => { const vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz || 1, t = Math.min(1, Math.max(0, ((p.x - a.x) * vx + (p.z - a.z) * vz) / L2)); return Math.hypot(p.x - a.x - vx * t, p.z - a.z - vz * t); };
+  let bad = [], n = 0;
+  for (let c = 0; c < 30; c++) { captured.length = 0; w.chunk(c); for (const it of captured) { n++; const r = DECOR_R[it.type] || 2; for (const sg of segs) if (segD(it, sg) < r + 1.05) { bad.push(it.type + ' a x ' + it.x.toFixed(0) + ' z ' + it.z.toFixed(0)); break; } } }
+  assert.ok(n > 300, 'elementi ' + n); assert.deepEqual(bad, [], 'oggetti dove passano le auto');
+});
+
+/* ---------- pedoni ---------- */
+test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezzi della strada e dalle auto ferme agli incroci', t => {
+  const peds = G.movers.filter(m => m.type === 'ped'); assert.ok(peds.length > 10);
+  const half = 0.25;                                                   // models3d.pedMesh: busto largo 0,5 m, il cane va davanti (x 0,1 ± 0,15)
+  const lo = Math.min(...peds.map(m => Math.abs(pedLat(m)))) - half, hi = Math.max(...peds.map(m => Math.abs(pedLat(m)))) + half;
+  // scenario: bordo interno (verso la strada) della geometria vera di ogni elemento, in ogni ambiente
+  const p = new Path(null); let n = 0; const inside = [];
+  for (const env of ['country', 'hills', 'mountains', 'city']) for (const lim of [20, 40, 42]) for (let c = 0; c < 30; c++) for (const it of chunkDecor(c, { envOf: () => env, path: p, amp: 9, lim })) {
+    const fn = M.DECOR[it.type]; if (!fn) continue; const m = new M.Merger(); fn(m, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat));
+    const rx = -Math.cos(it.yaw), rz = Math.sin(it.yaw); let inner = Infinity;
+    for (let i = 0; i < m.p.length; i += 3) inner = Math.min(inner, Math.abs(it.lat + (m.p[i] - it.x) * rx + (m.p[i + 2] - it.z) * rz));
+    n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
+  }
+  assert.ok(n > 3000, 'controllati ' + n); assert.deepEqual(inside.slice(0, 5), [], 'elementi nella fascia dei pedoni (' + hi.toFixed(2) + ' m)');
+  // mezzi della strada (logica di scene.js, mezza larghezza dei modelli 3D) e auto degli incroci ferme alla linea
+  const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');
+  Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 8, events: [] }); V._ld = null;
+  let road = 0, roadWho = '', nose = Infinity; const last = new Map();
+  for (let i = 0; i < 300 * 20; i++) {
+    V.time += 0.05; V.dist += 0.4; G.updateWorld(0.05); G.drainEvents();
+    for (const m of G.movers) { const hw = HW[m.type]; if (!hw) continue; const rel = G.moverRel(m), d = V.dist + rel, l = G.moverLane(m, rel) * ROAD_HALF, e = Math.abs(l) + hw;
+      if (e > road && !w.pedHidden(d)) { road = e; roadWho = m.type + (m.vel > 0 ? ' nel mio senso' : ' contromano'); } }
+    for (const x of G.crossers) { const lat = Math.abs(x.u * 1.2 * ROAD_HALF), was = last.get(x); last.set(x, x.u); if (was === x.u && lat > ROAD_HALF + 2.1) nose = Math.min(nose, lat - 2.1); }   // ferma, fuori dalla strada
+  }
+  t.diagnostic(`marciapiede ${lo.toFixed(2)}…${hi.toFixed(2)} m; mezzi fino a ${road.toFixed(2)} m (${roadWho}); muso delle auto ferme da ${nose.toFixed(2)} m; scenario controllato ${n} elementi`);
+  assert.ok(road < lo + 0.02, `${roadWho} arriva a ${road.toFixed(2)} m, il marciapiede comincia a ${lo.toFixed(2)} m`);
+  assert.ok(nose > hi, `muso delle auto ferme a ${nose.toFixed(2)} m, il marciapiede finisce a ${hi.toFixed(2)} m`);
+});
+test('pedoni: vicino alle rotonde non ci sono (le auto che girano tagliano il marciapiede, quelle dritte si spostano verso il bordo)', () => {
+  const w = world('ps1'), r = G.features.find(f => f.type === 'round');
+  for (const s of [-1, 1]) { assert.ok(w.pedHidden(r.zc + s * 20)); assert.ok(!w.pedHidden(r.zc + s * 40)); }
+});
+
+/* ---------- partenza libera (scene.js clearStart): il 3D la rispetta anche col mondo già costruito ---------- */
+test("partenza libera: la transenna dei lavori dove si parte sparisce dai pezzi già costruiti, anche dopo un'attesa da fermo", () => {
+  for (const h of G.hazards.filter(q => q.type === 'works')) {
+    const w = world('ps1'), f = w.path.frame(h.z, h.lane * ROAD_HALF);
+    const bar = () => { const g = w.chunks.get(Math.floor(h.z / CH)), D = g.children[g.children.length - 1].geometry.attributes.position.array; let n = 0;
+      for (let i = 0; i < D.length; i += 3) if (Math.hypot(D[i] - f.x, D[i + 2] - f.z) < 1.3 && D[i + 1] > f.y + 0.7 && D[i + 1] < f.y + 1.14) n++; return n; };   // la barra bianca e rossa
+    Object.assign(V, { dist: h.z - 5, speed: 0, running: false, auto: true, time: 0, events: [], hazards: true, traffic: true }); V.clearAt = null; V._ld = V.dist;
+    for (let i = 0; i < 8; i++) w._ensureChunks();                                    // mondo costruito senza zona libera (menu, attesa)
+    assert.ok(bar() > 0, `controllo: senza zona libera la transenna a ${h.z.toFixed(0)} m c'è`);
+    G.clearStart(V.dist);                                                             // partenza
+    for (let i = 0; i < 300; i++) { V.time += 1 / 30; G.updateWorld(1 / 30); G.drainEvents(); w._ensureChunks(); }   // 10 s fermi
+    assert.equal(bar(), 0, `alla partenza la transenna a ${h.z.toFixed(0)} m non c'è`);
+  }
+});
+
+/* ---------- mesh del terreno: non troppo pesante ---------- */
+test('terreno: campioni laterali al più il doppio di prima (12 → 24) e groundH uguale alla mesh sui campioni', () => {
+  for (const W of [24, 90, 100]) assert.ok(terrainLats(W).length <= 24, W + ': ' + terrainLats(W).length);
+  for (const l of terrainLats(90)) assert.ok(Math.abs(groundH(1234, l, 13, 0, 90) - groundH(1234, l + 1e-9, 13, 0, 90)) < 1e-6);
+});
+
+/* ---------- transenna dei lavori ---------- */
+test('lavori: la transenna 3D è larga quanto quella che la logica fa evitare, e il ciclista in allenamento le passa accanto senza attraversarla', () => {
+  const works = G.hazards.filter(h => h.type === 'works'); assert.ok(works.length >= 3);
+  for (const h of works) {
+    const m = new M.Merger(); M.addHazard(m, h, { x: 0, y: 0, z: 0, yaw: 0 });
+    let lo = Infinity, hi = -Infinity; for (let i = 0; i < m.p.length; i += 3) { const lat = h.lane * ROAD_HALF - m.p[i]; lo = Math.min(lo, lat); hi = Math.max(hi, lat); }   // yaw 0: destra = −x
+    assert.ok(lo > (h.lane - h.w / 2) * ROAD_HALF - 0.1 && hi < (h.lane + h.w / 2) * ROAD_HALF + 0.5, `transenna ${lo.toFixed(2)}…${hi.toFixed(2)} m, logica ${((h.lane - h.w / 2) * ROAD_HALF).toFixed(2)}…${((h.lane + h.w / 2) * ROAD_HALF).toFixed(2)}`);
+    Object.assign(V, { dist: h.z - 60, speed: 8, running: true, auto: true, traffic: false, hazards: true, time: 0, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, events: [] }); V._ld = V.dist; V.clearAt = null;
+    let pass = null; const dt = 1 / 60;
+    for (let t = 0; t < 9 && pass == null; t += dt) { V.time += dt; V.dist += 8 * dt; G.updateWorld(dt); G.drainEvents(); if (Math.abs(V.dist - h.z) < 0.15) pass = V.lat * 0.7 * ROAD_HALF; }
+    assert.ok(pass != null);
+    assert.ok(pass + 0.3 < lo || pass - 0.3 > hi, `a ${h.z.toFixed(0)} m il ciclista (${pass.toFixed(2)} m) attraversa la transenna (${lo.toFixed(2)}…${hi.toFixed(2)} m)`);
+  }
+  V.traffic = true;
+});
+
+/* ---------- rotazioni ---------- */
+const boxes = m => { const out = []; for (let b = 0; b < m.p.length / 3; b += 20) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let v = b; v < b + 20; v++) { const x = m.p[v * 3], z = m.p[v * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } out.push({ x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 }); } return out; };
+test('animali: corpo lungo nella direzione di testa e zampe (prima era ruotato di 90°)', () => {
+  for (const [type, f] of [['cow', 1], ['sheep', 0.7], ['goat', 1]]) {
+    const k = 7, m = new M.Merger(); M.DECOR[type](m, 0, 0, 0, -k * f, k);                 // angolo finale 0: guarda verso +z
+    const [body, head, ...rest] = boxes(m), legs = rest.slice(-4);
+    assert.ok(body.z1 - body.z0 > body.x1 - body.x0, type + ': corpo lungo su z');
+    assert.ok(head.cz > body.z1 - 0.6 && head.cz < body.z1 + 0.6, type + ': testa attaccata al muso');
+    for (const l of legs) assert.ok(l.cx > body.x0 && l.cx < body.x1 && l.cz > body.z0 && l.cz < body.z1, type + ': zampe sotto il corpo');
+  }
+});
+test('palazzi: finestre sulla facciata anche quando la strada gira; lampioni col braccio verso la strada', () => {
+  for (const yaw of [0, 0.7, -1.2]) {
+    const m = new M.Merger(); M.DECOR.bld(m, 10, 0, 20, yaw, 3); const cs = Math.cos(yaw), sn = Math.sin(yaw), bx = boxes(m);
+    const loc = b => ({ lx: (b.cx - 10) * cs - (b.cz - 20) * sn, lz: (b.cx - 10) * sn + (b.cz - 20) * cs });       // dal mondo al palazzo (inverso di Merger.box)
+    let wmin = Infinity; for (let v = 0; v < 20; v++) { const dx = m.p[v * 3] - 10, dz = m.p[v * 3 + 2] - 20; wmin = Math.min(wmin, dx * sn + dz * cs); }   // faccia −z del palazzo
+    for (const b of bx.slice(1)) { const q = loc(b); assert.ok(Math.abs(q.lz - (wmin - 0.05)) < 0.12, `yaw ${yaw}: finestra a ${q.lz.toFixed(2)}, facciata a ${wmin.toFixed(2)}`); assert.ok(Math.abs(q.lx) < -wmin, 'finestra dentro la facciata'); }
+  }
+  for (const side of [1, -1]) for (const yaw of [0, 0.9]) {
+    const m = new M.Merger(); M.DECOR.lamp(m, 0, 0, 0, yaw, 1, side); const [, , bulb] = boxes(m), rx = -Math.cos(yaw), rz = Math.sin(yaw);
+    const lat = bulb.cx * rx + bulb.cz * rz; assert.ok(side > 0 ? lat < -0.5 : lat > 0.5, `lampione a ${side > 0 ? 'destra' : 'sinistra'}: la luce sporge verso la strada (${lat.toFixed(2)})`);
+  }
+});

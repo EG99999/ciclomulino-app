@@ -49,12 +49,15 @@ export const DECOR = {
   flower: (m, x, y, z, yaw, k) => { for (let i = 0; i < 5; i++) { m.box(0.1, 0.5 + hsh(k + i) * 0.4, 0.1, 0x2f7a30, x + (i - 2) * 0.55, y, z + hsh(k + i * 3) - 0.5); m.box(0.4, 0.3, 0.4, [0xff5a5f, 0xffd24a, 0xf4f1ff, 0xc06aff, 0xff9ad0][(k + i) % 5], x + (i - 2) * 0.55 - 0.15, y + 0.6 + hsh(k + i) * 0.4, z + hsh(k + i * 3) - 0.5 - 0.15); } },
   fence: (m, x, y, z, yaw) => { for (let i = 0; i < 5; i++) m.box(0.2, 1.1, 0.2, 0x8a6a42, x + (i - 2) * 1.4 * Math.cos(yaw), y, z - (i - 2) * 1.4 * Math.sin(yaw), yaw); m.box(6, 0.12, 0.12, 0xa8884e, x, y + 0.9, z, yaw); m.box(6, 0.12, 0.12, 0xa8884e, x, y + 0.45, z, yaw); },
   vine: (m, x, y, z, yaw) => { for (let i = 0; i < 4; i++) m.box(0.8, 1.2, 6, i % 2 ? 0x4f7a2a : 0x5d8a32, x + (i - 1.5) * 1.8 * Math.cos(yaw), y, z - (i - 1.5) * 1.8 * Math.sin(yaw), yaw); },
-  cow: (m, x, y, z, yaw, k) => { const a = yaw + k; const cs = Math.cos(a), sn = Math.sin(a); m.box(2.6, 1.3, 1.1, 0xf4f1ff, x, y + 0.5, z, a); m.box(0.9, 0.9, 0.9, 0x2a2a3a, x + sn * 1.4, y + 1.1, z + cs * 1.4); m.box(1.0, 0.7, 1.12, 0x2a2a3a, x - sn * 0.3, y + 0.8, z - cs * 0.3, a); for (const [u, v] of [[-.9, -.3], [-.9, .3], [.9, -.3], [.9, .3]]) m.box(0.22, 0.6, 0.22, 0xf4f1ff, x + sn * u + cs * v, y, z + cs * u - sn * v); },
-  sheep: (m, x, y, z, yaw, k) => { const a = yaw + k * 0.7, sn = Math.sin(a), cs = Math.cos(a); m.box(1.5, 0.9, 1.0, 0xf0ece0, x, y + 0.4, z, a); m.box(0.5, 0.5, 0.5, 0x3a3a44, x + sn * 0.9, y + 0.7, z + cs * 0.9); for (const [u, v] of [[-.5, -.3], [-.5, .3], [.5, -.3], [.5, .3]]) m.box(0.14, 0.4, 0.14, 0x3a3a44, x + sn * u + cs * v, y, z + cs * u - sn * v); },
-  goat: (m, x, y, z, yaw, k) => { const a = yaw + k, sn = Math.sin(a), cs = Math.cos(a); m.box(1.3, 0.7, 0.6, 0xd8d0c0, x, y + 0.45, z, a); m.box(0.4, 0.6, 0.4, 0xd8d0c0, x + sn * 0.8, y + 0.85, z + cs * 0.8); m.box(0.08, 0.3, 0.08, 0x6b4a2b, x + sn * 0.8, y + 1.4, z + cs * 0.8); for (const [u, v] of [[-.4, -.2], [-.4, .2], [.4, -.2], [.4, .2]]) m.box(0.1, 0.5, 0.1, 0xd8d0c0, x + sn * u + cs * v, y, z + cs * u - sn * v); },
+  // animali: il corpo è lungo nella direzione in cui guardano (asse z locale, dove stanno testa e zampe); prima era ruotato di 90°
+  cow: (m, x, y, z, yaw, k) => { const a = yaw + k; const cs = Math.cos(a), sn = Math.sin(a); m.box(1.1, 1.3, 2.6, 0xf4f1ff, x, y + 0.5, z, a); m.box(0.9, 0.9, 0.9, 0x2a2a3a, x + sn * 1.4, y + 1.1, z + cs * 1.4); m.box(1.12, 0.7, 1.0, 0x2a2a3a, x - sn * 0.3, y + 0.8, z - cs * 0.3, a); for (const [u, v] of [[-.9, -.3], [-.9, .3], [.9, -.3], [.9, .3]]) m.box(0.22, 0.6, 0.22, 0xf4f1ff, x + sn * u + cs * v, y, z + cs * u - sn * v); },
+  sheep: (m, x, y, z, yaw, k) => { const a = yaw + k * 0.7, sn = Math.sin(a), cs = Math.cos(a); m.box(1.0, 0.9, 1.5, 0xf0ece0, x, y + 0.4, z, a); m.box(0.5, 0.5, 0.5, 0x3a3a44, x + sn * 0.9, y + 0.7, z + cs * 0.9); for (const [u, v] of [[-.5, -.3], [-.5, .3], [.5, -.3], [.5, .3]]) m.box(0.14, 0.4, 0.14, 0x3a3a44, x + sn * u + cs * v, y, z + cs * u - sn * v); },
+  goat: (m, x, y, z, yaw, k) => { const a = yaw + k, sn = Math.sin(a), cs = Math.cos(a); m.box(0.6, 0.7, 1.3, 0xd8d0c0, x, y + 0.45, z, a); m.box(0.4, 0.6, 0.4, 0xd8d0c0, x + sn * 0.8, y + 0.85, z + cs * 0.8); m.box(0.08, 0.3, 0.08, 0x6b4a2b, x + sn * 0.8, y + 1.4, z + cs * 0.8); for (const [u, v] of [[-.4, -.2], [-.4, .2], [.4, -.2], [.4, .2]]) m.box(0.1, 0.5, 0.1, 0xd8d0c0, x + sn * u + cs * v, y, z + cs * u - sn * v); },
   house: (m, x, y, z, yaw) => { m.box(6, 3.4, 5, 0xe8d8b8, x, y, z, yaw); m.pyramid(7.4, 2.4, 6.4, 0xb8553a, x, y + 3.4, z, yaw); m.box(1.1, 2, 0.2, 0x6b4a2b, x, y, z - 2.55, yaw); m.box(1.0, 1.0, 0.2, 0x7ab0d8, x + 1.8, y + 1.2, z - 2.55, yaw); },
-  bld: (m, x, y, z, yaw, k) => { const h = 6 + hsh(k) * 14, w = 5 + hsh(k + 1) * 4; m.box(w, h, w, k % 2 ? 0x5a5a8a : 0x6a5a98, x, y, z, yaw); for (let r = 0; r < Math.floor(h / 2.4); r++) for (let c = 0; c < 3; c++) if (hsh(k * 9 + r * 3 + c) > .4) m.box(0.9, 1.0, 0.1, 0xffd96a, x + (c - 1) * w * .28 * Math.cos(yaw), y + 1.4 + r * 2.4, z - (c - 1) * w * .28 * Math.sin(yaw) - w / 2 - 0.05, yaw); },
-  lamp: (m, x, y, z) => { m.box(0.2, 5, 0.2, 0x555555, x, y, z); m.box(1.2, 0.2, 0.2, 0x555555, x + 0.5, y + 5, z); m.box(0.5, 0.3, 0.5, 0xffe9a0, x + 1, y + 4.85, z); },
+  // palazzo: finestre sulla facciata verso chi arriva (faccia −z locale), ruotate col palazzo; prima lo spostamento verso la facciata era sull'asse z del mondo
+  bld: (m, x, y, z, yaw, k) => { const h = 6 + hsh(k) * 14, w = 5 + hsh(k + 1) * 4, cs = Math.cos(yaw), sn = Math.sin(yaw), lz = -w / 2 - 0.05; m.box(w, h, w, k % 2 ? 0x5a5a8a : 0x6a5a98, x, y, z, yaw); for (let r = 0; r < Math.floor(h / 2.4); r++) for (let c = 0; c < 3; c++) if (hsh(k * 9 + r * 3 + c) > .4) { const lx = (c - 1) * w * .28; m.box(0.9, 1.0, 0.1, 0xffd96a, x + lx * cs + lz * sn, y + 1.4 + r * 2.4, z - lx * sn + lz * cs, yaw); } },
+  // lampione: il braccio e la luce sporgono verso la strada (side = +1 a destra della strada, −1 a sinistra)
+  lamp: (m, x, y, z, yaw = 0, k = 0, side = 1) => { const s = -side, cs = Math.cos(yaw), sn = Math.sin(yaw); m.box(0.2, 5, 0.2, 0x555555, x, y, z); m.box(1.2, 0.2, 0.2, 0x555555, x - s * 0.5 * cs, y + 5, z + s * 0.5 * sn, yaw); m.box(0.5, 0.3, 0.5, 0xffe9a0, x - s * 1.0 * cs, y + 4.85, z + s * 1.0 * sn, yaw); },
   banner: (m, x, y, z, yaw, k) => { m.box(0.15, 5.5, 0.15, 0x555555, x, y, z); m.box(1.4, 2.2, 0.1, [0xff5a5f, 0x4bc4ff, 0xffcc33][k % 3], x, y + 2.8, z, yaw); }
 };
 export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
@@ -69,7 +72,7 @@ export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
     if (k > 0.45) put(-0.1, 0.0, 0.4, 0.02, 0.28, 0x3b4b60, 0.125, 0.4);
     return;
   }
-  const sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), halfW = h.w * 3.8, rx = -cs, rz = sn;   // destra = (-cos, sin)
+  const sn = Math.sin(f.yaw), cs = Math.cos(f.yaw), halfW = h.w / 2 * 3.8, rx = -cs, rz = sn;   // destra = (-cos, sin). h.w è la larghezza INTERA in unità di corsia (scene.js: lane ± w/2): prima la transenna era larga il doppio e il ciclista che la evitava ci passava dentro
   m.box(0.12, 1.1, 0.12, 0x555555, f.x + rx * halfW, f.y, f.z + rz * halfW, f.yaw); m.box(0.12, 1.1, 0.12, 0x555555, f.x - rx * halfW, f.y, f.z - rz * halfW, f.yaw);
   m.box(halfW * 2, 0.32, 0.12, 0xf4f1ff, f.x, f.y + 0.75, f.z, f.yaw + Math.PI / 2 * 0); for (let i = 0; i < 6; i += 2) m.box(halfW / 3, 0.32, 0.14, 0xe8433a, f.x + rx * (-halfW + halfW / 3 * (i + 0.5) * 1), f.y + 0.75, f.z + rz * (-halfW + halfW / 3 * (i + 0.5) * 1), f.yaw);
   for (let i = 0; i < 4; i++) { const u = -halfW * 0.8 + i * halfW * 0.53; m.box(0.5, 0.06, 0.5, 0x222222, f.x + rx * u, f.y, f.z + rz * u); m.box(0.4, 0.6, 0.4, 0xff7a1a, f.x + rx * u, f.y + 0.06, f.z + rz * u, f.yaw); m.box(0.42, 0.12, 0.42, 0xf4f1ff, f.x + rx * u, f.y + 0.3, f.z + rz * u, f.yaw); }
@@ -92,10 +95,11 @@ export function pedMesh(shirt, dog) {
   const g = new THREE.Group(), legs = [];
   for (const sx of [-0.1, 0.1]) { const l = new THREE.Group(); l.position.set(sx, 0.85, 0); part(0.16, 0.85, 0.18, 0x2a3050, 0, -0.85, 0, l); g.add(l); legs.push(l); }
   part(0.5, 0.65, 0.28, shirt, 0, 0.85, 0, g); part(0.26, 0.26, 0.26, 0xf0b890, 0, 1.52, 0, g); part(0.28, 0.12, 0.28, hsh(shirt) < .5 ? 0x3a2a1a : 0xc8a860, 0, 1.7, 0, g);
-  if (dog) { part(0.3, 0.3, 0.7, 0x8a5a2a, 0.9, 0.2, 0.2, g); part(0.25, 0.25, 0.25, 0x8a5a2a, 0.9, 0.35, 0.65, g); }
+  if (dog) { part(0.3, 0.3, 0.7, 0x8a5a2a, 0.1, 0.2, 0.8, g); part(0.25, 0.25, 0.25, 0x8a5a2a, 0.1, 0.35, 1.25, g); }      // cane davanti al guinzaglio, non di fianco: il pedone con il cane resta largo ±0,25 m e sta sul marciapiede (layout3d.PED_LAT)
   g.userData.legs = legs; blob(0.5, g); return g;
 }
-export function tractorMesh() { const g = new THREE.Group(); part(2.2, 1.0, 3.2, 0xc8301e, 0, 0.7, 0, g); part(1.6, 1.2, 1.4, 0x8ab4c8, 0, 1.7, -0.5, g); for (const sx of [-1.2, 1.2]) { part(0.5, 1.4, 1.4, 0x1a1a22, sx, 0, -0.9, g); part(0.4, 0.9, 0.9, 0x1a1a22, sx, 0, 1.1, g); } blob(2.6, g); return g; }
+// trattore largo 1,9 m (prima 2,9): sulla corsia 0.82 resta sulla strada, fuori dal marciapiede dei pedoni
+export function tractorMesh() { const g = new THREE.Group(); part(1.6, 1.0, 3.2, 0xc8301e, 0, 0.7, 0, g); part(1.4, 1.2, 1.4, 0x8ab4c8, 0, 1.7, -0.5, g); for (const sx of [-0.8, 0.8]) { part(0.3, 1.4, 1.4, 0x1a1a22, sx, 0, -0.9, g); part(0.3, 0.9, 0.9, 0x1a1a22, sx, 0, 1.1, g); } blob(2.2, g); return g; }
 /** bici da corsa vista da dietro (colori della bici) con ciclista; ritorna gruppo con userData per animare */
 export function bikerMesh(o) {
   const { shirt, jersey2, shorts, helmet, skin, frame, accent, deep = 0, scale = 1, backTex = null } = o;
@@ -153,6 +157,9 @@ export function makeSprites() {
   S.banner = tex(16, 44, R => { R(7, 0, 2, 44, '#555'); R(8, 4, 8, 14, '#ff5a5f'); });
   S.ped = c => tex(12, 28, R => { R(2, 14, 3, 14, '#2a3050'); R(7, 14, 3, 14, '#2a3050'); R(1, 6, 10, 10, c); R(3, 0, 6, 6, '#f0b890'); R(3, 0, 6, 2, '#3a2a1a'); });
   S.car = (c, f) => tex(40, 24, R => { R(2, 10, 36, 10, c); R(8, 2, 24, 10, c); R(10, 4, 20, 6, f ? '#9fd4ff' : '#27324a'); R(2, 20, 6, 4, '#111'); R(32, 20, 6, 4, '#111'); R(4, 12, 6, 3, f ? '#fff6b0' : '#ff3030'); R(30, 12, 6, 3, f ? '#fff6b0' : '#ff3030'); });
+  // auto vista di lato, col muso a destra (right = true) o a sinistra: per chi attraversa e per chi gira in rotonda
+  S.carSide = (c, right) => tex(48, 20, R0 => { const R = (x, y, w, h, col) => R0(right ? x : 48 - x - w, y, w, h, col);
+    R(2, 8, 44, 8, c); R(12, 2, 22, 7, c); R(14, 3, 8, 5, '#9fd4ff'); R(24, 3, 8, 5, '#9fd4ff'); R(6, 13, 7, 7, '#111'); R(34, 13, 7, 7, '#111'); R(8, 15, 3, 3, '#888'); R(36, 15, 3, 3, '#888'); R(43, 9, 3, 2, '#fff6b0'); R(2, 9, 2, 2, '#ff3030'); });
   S.bikeNpc = (c, fr) => tex(16, 32, R => { R(7, 14, 2, 18, '#15131f'); R(7, 14, 2, 6, fr); R(4, 8, 8, 10, c); R(5, 2, 6, 6, '#f0b890'); R(4, 0, 8, 3, '#f4f1ff'); R(5, 18, 2, 8, '#1a1a28'); R(9, 18, 2, 8, '#1a1a28'); });
   S.tractor = tex(40, 28, R => { R(4, 10, 28, 12, '#c8301e'); R(10, 2, 14, 10, '#8ab4c8'); R(0, 12, 10, 16, '#1a1a22'); R(28, 16, 10, 12, '#1a1a22'); });
   return S;
