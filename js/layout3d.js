@@ -87,10 +87,72 @@ export function decorType(env, r) {
   if (env === 'country') return r < .32 ? 'tree' : r < .42 ? 'house' : r < .52 ? 'cow' : r < .6 ? 'sheep' : r < .66 ? 'hay' : r < .8 ? 'bush' : r < .92 ? 'flower' : 'fence';
   if (env === 'hills') return r < .34 ? 'cyp' : r < .42 ? 'house' : r < .56 ? 'vine' : r < .64 ? 'sheep' : r < .78 ? 'bush' : r < .88 ? 'tree' : 'flower';
   if (env === 'mountains') return r < .4 ? 'pine' : r < .62 ? 'rock' : r < .72 ? 'goat' : r < .88 ? 'bush' : 'pine';
-  return r < .5 ? 'bld' : r < .75 ? 'lamp' : r < .9 ? 'banner' : 'bld';
+  return null;                                     // in paese non si sparge niente a caso: case, chiesa e lampioni li mette townDecor
 }
-/** raggio (m) che ogni elemento occupa attorno al suo centro, ruotato come capita */
-export const DECOR_R = { bld: 6.6, house: 5.2, vine: 4.4, fence: 3.2, tree: 2.7, pine: 2.7, rock: 2.4, hay: 1.9, bush: 1.7, cow: 1.8, sheep: 1.2, goat: 1.2, cyp: 1.3, flower: 1.8, lamp: 1.2, banner: 1.2 };
+/** raggio (m) che ogni elemento occupa attorno al suo centro, ruotato come capita (casa e chiesa: townDecor controlla la loro pianta vera) */
+export const DECOR_R = { house: 5.2, vine: 4.4, fence: 3.2, tree: 2.7, pine: 2.7, rock: 2.4, hay: 1.9, bush: 1.7, cow: 1.8, sheep: 1.2, goat: 1.2, cyp: 1.3, flower: 1.8, lamp: 1.2, casa: 7.2, chiesa: 16 };
+/* ---------- paesi lombardi (patch «mondo», strato 3, scelte di Elia): case basse in fila coi coppi, ogni tanto un palazzo di 4-6 piani
+   col portico, una chiesa col campanile e il sagrato, lampioni sul marciapiede. Niente grattacieli.
+   Le case stanno su una griglia di posti da 11 m (distanza assoluta: ogni posto lo costruisce il pezzo che contiene il suo centro);
+   larghe al più 9,2 m (0,84 del posto), così all'interno delle curve più strette (raggio 125 m) non si sovrappongono.
+   La facciata sta a 6,6 m dal centro: fuori dai pedoni (fino a 5,2 m) e dai pali degli incroci (5,2 m). I lampioni a 6,1 m: la lanterna, che sporge
+   verso la strada, resta fuori dalla fascia dei pedoni (4,2-4,7 m). */
+export const TOWN = { facade: 6.6, slot: 11, lampLat: 6.1, lampEvery: 33, gap: 0.07, churchFront: 7, churchHalf: 15 };
+/** misure della casa k: w lungo la strada, dp in profondità, fl piani, pal = palazzo col portico */
+export function casaDims(k) {
+  const pal = hsh(k + 41) < 0.11, fl = pal ? 4 + Math.floor(hsh(k + 43) * 3) : 2 + (hsh(k + 45) < 0.45 ? 1 : 0);
+  return { w: 8 + hsh(k + 47) * 1.2, dp: pal ? 11 : 8 + hsh(k + 49) * 2.5, fl, pal, h: fl * 3.1 + 0.5 };
+}
+/** misure della chiesa (lungo la strada: navata ±6,5 m, campanile fino a +11 m; in profondità 22 m dietro il sagrato) */
+export const CHURCH = { w: 13, dp: 22, h: 13, tower: 4.2, towerH: 30, towerA: 9 };
+/** chiesa del paese t (townOf): distanza e lato; null se lì c'è una strada laterale (allora quel paese non ha la chiesa: meglio che una chiesa sulla strada) */
+const CHURCH_OFF = [0, 30, -30, 60, -60, 90, -90, 120, -120, 160, -160];
+export function churchOf(t, envOf, roadsAt) {
+  if (!t) return null;
+  for (const side of [t.side, -t.side]) for (const off of CHURCH_OFF) {                 // un'immissione lunga (fino a ~150 m) o un incrocio: più in là, poi dall'altra parte
+    const d = t.church + off, lat = side * (TOWN.facade + TOWN.churchFront + CHURCH.dp / 2), roads = roadsAt ? roadsAt(d - 40, d + 40) : null;
+    if (envOf(d - CHURCH.w) !== 'city' || envOf(d + CHURCH.towerA + 3) !== 'city') continue;
+    if (roads && footOnRoad(roads, d - 7, d + 12, side * (TOWN.facade + (TOWN.churchFront + CHURCH.dp) / 2), TOWN.churchFront + CHURCH.dp)) continue;      // chiesa e sagrato
+    return { d, side, lat };
+  }
+  return null;
+}
+/** sagrato: piazza lastricata davanti alla chiesa, da una casa all'altra (le case vicine sono larghe almeno 8 m: ±4 m dal centro dello slot è sotto i loro muri) */
+export function sagratoOf(ch) {
+  const S = TOWN.slot, sPrev = Math.floor((ch.d - TOWN.churchHalf) / S - 0.5), sNext = Math.ceil((ch.d + TOWN.churchHalf + 4) / S - 0.5);
+  return [(sPrev + 0.5) * S + 4, (sNext + 0.5) * S - 4];
+}
+/** true se il rettangolo [a0, a1] lungo la strada × profondità dp (centrato su lat, sagrato compreso) tocca una strada laterale: griglia di punti più fitta delle strade */
+function footOnRoad(roads, a0, a1, lat, dp) {
+  const s = Math.sign(lat) || 1, b0 = Math.abs(lat) - dp / 2, na = Math.max(2, Math.ceil((a1 - a0) / 3)), nb = Math.max(2, Math.ceil(dp / 3));
+  for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) if (onSideRoad(roads, a0 + (a1 - a0) * i / na, s * (b0 + dp * j / nb), 1.6)) return true;
+  return false;
+}
+/** case, chiesa e lampioni del paese nel pezzo c. opts: { envOf, townOf, path, amp, quant, W, roadsAt(a, b) → sideRoads } */
+export function townDecor(c, { envOf, townOf, path, amp, quant = 0, W = 90, roadsAt = null }) {
+  const out = [], d0 = c * CH, d1 = d0 + CH, S = TOWN.slot, roads = roadsAt ? roadsAt(d0 - 20, d1 + 20) : null;
+  const put = (type, d, lat, k, side) => { const f = path.frame(d, lat); out.push({ type, env: 'city', x: f.x, y: f.y + groundH(d, lat, amp, quant, W), z: f.z, yaw: f.yaw, k, d, lat, side }); };
+  const churches = new Map(), chOf = d => { const t = townOf(d); if (!t) return null; const key = t.i + ':' + t.start; if (!churches.has(key)) churches.set(key, churchOf(t, envOf, roadsAt)); return churches.get(key); };
+  for (let s = Math.floor(d0 / S); (s + 0.5) * S < d1 + S; s++) {
+    const dS = (s + 0.5) * S; if (dS < d0 || dS >= d1) continue;
+    if (envOf(dS - S / 2 + 0.5) !== 'city' || envOf(dS + S / 2 - 0.5) !== 'city') continue;
+    const ch = chOf(dS);
+    for (const side of [-1, 1]) {
+      const k = s * 2 + (side > 0 ? 1 : 0) + 90001; if (hsh(k + 7) < TOWN.gap) continue;                         // ogni tanto un cortile o un vicolo
+      if (ch && ch.side === side && dS > ch.d - TOWN.churchHalf && dS < ch.d + TOWN.churchHalf + 4) continue;   // lì c'è la chiesa col sagrato
+      const { w, dp } = casaDims(k), lat = side * (TOWN.facade + dp / 2);
+      if (roads && footOnRoad(roads, dS - w / 2, dS + w / 2, lat, dp)) continue;
+      put('casa', dS, lat, k, side);
+    }
+  }
+  for (const [, ch] of churches) if (ch && ch.d >= d0 && ch.d < d1) put('chiesa', ch.d, ch.lat, Math.round(ch.d) + 7, ch.side);
+  for (let n = Math.floor(d0 / TOWN.lampEvery); (n + 0.5) * TOWN.lampEvery < d1 + TOWN.lampEvery; n++) {
+    const d = (n + 0.5) * TOWN.lampEvery, side = n % 2 ? 1 : -1, lat = side * TOWN.lampLat; if (d < d0 || d >= d1 || envOf(d) !== 'city') continue;
+    if (roads && onSideRoad(roads, d, lat, 6)) continue;                                  // né sugli incroci né accanto al palo del semaforo (9 m prima)
+    put('lamp', d, lat, n, side);
+  }
+  return out;
+}
 /** elenco degli elementi di scenario del pezzo c. opts: { envOf(d), path, amp, quant, lim, density, W, roads } (roads = sideRoads(...): lì niente scenario).
  *  Facoltativi (stile Realistico): R = ingombri al posto di DECOR_R, inner(env) = da dove comincia lo scenario (m dal centro), pick(env, r) = tipo, salt = altra serie casuale */
 export function chunkDecor(c, opts) {

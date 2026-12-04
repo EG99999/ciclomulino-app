@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Gatti Elia
 // Modelli 3D a blocchi (scatole colorate) e sprite pixel-art per i 4 stili. Richiede THREE (js/vendor/three.min.js).
-import { hsh } from './layout3d.js';
+import { hsh, casaDims, CHURCH } from './layout3d.js';
 
 /* ---------- geometria unita: tante scatole in una sola mesh ---------- */
 export class Merger {
@@ -102,12 +102,57 @@ export const DECOR = {
   sheep: (m, x, y, z, yaw, k) => { const a = yaw + k * 0.7, sn = Math.sin(a), cs = Math.cos(a); m.box(1.0, 0.9, 1.5, 0xf0ece0, x, y + 0.4, z, a); m.box(0.5, 0.5, 0.5, 0x3a3a44, x + sn * 0.9, y + 0.7, z + cs * 0.9); for (const [u, v] of [[-.5, -.3], [-.5, .3], [.5, -.3], [.5, .3]]) m.box(0.14, 0.4, 0.14, 0x3a3a44, x + sn * u + cs * v, y, z + cs * u - sn * v); },
   goat: (m, x, y, z, yaw, k) => { const a = yaw + k, sn = Math.sin(a), cs = Math.cos(a); m.box(0.6, 0.7, 1.3, 0xd8d0c0, x, y + 0.45, z, a); m.box(0.4, 0.6, 0.4, 0xd8d0c0, x + sn * 0.8, y + 0.85, z + cs * 0.8); m.box(0.08, 0.3, 0.08, 0x6b4a2b, x + sn * 0.8, y + 1.4, z + cs * 0.8); for (const [u, v] of [[-.4, -.2], [-.4, .2], [.4, -.2], [.4, .2]]) m.box(0.1, 0.5, 0.1, 0xd8d0c0, x + sn * u + cs * v, y, z + cs * u - sn * v); },
   house: (m, x, y, z, yaw) => { m.box(6, 3.4, 5, 0xe8d8b8, x, y, z, yaw); m.pyramid(7.4, 2.4, 6.4, 0xb8553a, x, y + 3.4, z, yaw); m.box(1.1, 2, 0.2, 0x6b4a2b, x, y, z - 2.55, yaw); m.box(1.0, 1.0, 0.2, 0x7ab0d8, x + 1.8, y + 1.2, z - 2.55, yaw); },
-  // palazzo: finestre sulla facciata verso chi arriva (faccia −z locale), ruotate col palazzo; prima lo spostamento verso la facciata era sull'asse z del mondo
-  bld: (m, x, y, z, yaw, k) => { const h = 6 + hsh(k) * 14, w = 5 + hsh(k + 1) * 4, cs = Math.cos(yaw), sn = Math.sin(yaw), lz = -w / 2 - 0.05; m.box(w, h, w, k % 2 ? 0x5a5a8a : 0x6a5a98, x, y, z, yaw); for (let r = 0; r < Math.floor(h / 2.4); r++) for (let c = 0; c < 3; c++) if (hsh(k * 9 + r * 3 + c) > .4) { const lx = (c - 1) * w * .28; m.box(0.9, 1.0, 0.1, 0xffd96a, x + lx * cs + lz * sn, y + 1.4 + r * 2.4, z - lx * sn + lz * cs, yaw); } },
   // lampione: il braccio e la luce sporgono verso la strada (side = +1 a destra della strada, −1 a sinistra)
   lamp: (m, x, y, z, yaw = 0, k = 0, side = 1) => { const s = -side, cs = Math.cos(yaw), sn = Math.sin(yaw); m.box(0.2, 5, 0.2, 0x555555, x, y, z); m.box(1.2, 0.2, 0.2, 0x555555, x - s * 0.5 * cs, y + 5, z + s * 0.5 * sn, yaw); m.box(0.5, 0.3, 0.5, 0xffe9a0, x - s * 1.0 * cs, y + 4.85, z + s * 1.0 * sn, yaw); },
-  banner: (m, x, y, z, yaw, k) => { m.box(0.15, 5.5, 0.15, 0x555555, x, y, z); m.box(1.4, 2.2, 0.1, [0xff5a5f, 0x4bc4ff, 0xffcc33][k % 3], x, y + 2.8, z, yaw); }
+  casa: (...a) => casa(...a), chiesa: (...a) => chiesa(...a)
 };
+/* ---------- paese lombardo (strato 3, scelte di Elia), uguale in tutti gli stili 3D: case in fila con intonaco caldo, persiane, coppi;
+   ogni tanto un palazzo di 4-6 piani col portico; la chiesa col sagrato e il campanile di mattoni. Misure in layout3d (casaDims, CHURCH):
+   la pianta che controlla townDecor è la stessa che si disegna. a = lungo la strada, b = verso i campi (la facciata è a b = −profondità/2). */
+const WALLS = [0xe6c98e, 0xdcae7f, 0xe8d9bd, 0xd8a18c, 0xc9876a, 0xe9e2d2, 0xd9b96a, 0xcdbfa0], ROOFS = [0xb5583c, 0xa94f36, 0xbf6646, 0x9c4a34];
+const shade = (c, k) => { const C = new THREE.Color(c); return new THREE.Color(C.r * k, C.g * k, C.b * k); };
+const frame = (x, y, z, yaw, side) => { const [fx, fz] = fwd(yaw), [rx, rz] = right(yaw), ox = rx * side, oz = rz * side; return (a, b) => [x + fx * a + ox * b, z + fz * a + oz * b]; };
+function casa(m, x, y, z, yaw, k, side = 1) {
+  const { w, dp, fl, pal, h } = casaDims(k), P = frame(x, y, z, yaw, side), F = -dp / 2, bx = (W_, H, D_, col, a, b, yy) => { const [px, pz] = P(a, b); m.box(W_, H, D_, col, px, y + yy, pz, yaw); };
+  const wall = WALLS[Math.floor(hsh(k + 1) * WALLS.length)], roofC = ROOFS[Math.floor(hsh(k + 2) * ROOFS.length)], shut = hsh(k + 5) < 0.6 ? 0x4d7a4a : 0x7a5236, glass = 0x2c3136, band = shade(wall, 1.08);
+  const n = Math.max(2, Math.floor(w / 2.7)), A = i => (i - (n - 1) / 2) * (w / n), G0 = pal ? 3.4 : 0;
+  if (pal) {                                                                                   // palazzo: portico a pilastri, botteghe in fondo
+    bx(dp, h - G0, w, wall, 0, 0, G0); bx(dp - 2.6, G0 + 1.2, w - 0.2, shade(wall, 0.82), 0, 1.3, -1.2);
+    for (let i = 0; i <= n; i++) bx(0.55, G0 + 1.2, 0.55, shade(wall, 0.95), -w / 2 + 0.3 + i * (w - 0.6) / n, F + 0.3, -1.2);
+    for (let i = 0; i < n; i++) bx(0.1, 2.3, w / n - 0.8, glass, A(i), F + 2.55, 0.3);
+  } else bx(dp, h + 1.2, w, wall, 0, 0, -1.2);                                                  // muri (scendono di 1,2 m: in pendenza non restano sospesi)
+  if (!pal) bx(0.08, 2.1, w, shade(wall, 0.78), 0, F - 0.04, -1.2);                           // zoccolo
+  { const [px, pz] = P(0, 0); m.roof(dp + 0.9, 1.7 + dp * 0.05, w + 0.12, roofC, wall, px, y + h, pz, yaw); }
+  const door = Math.floor(hsh(k + 9) * n), shop = !pal && hsh(k + 11) < 0.3;
+  for (let f = 0; f < fl; f++) {
+    const yy = f * 3.1 + 0.95; if (f && f < fl) bx(0.07, 0.16, w, band, 0, F - 0.04, f * 3.1 + 0.1);   // marcapiano
+    for (let i = 0; i < n; i++) {
+      const a = A(i);
+      if (f === 0) { if (pal) continue; if (i === door) { bx(0.12, 2.3, 1.2, 0x5a3e2a, a, F - 0.05, 0); continue; }
+        if (shop && i !== door) { bx(0.1, 2.1, w / n - 0.6, glass, a, F - 0.05, 0.25); bx(0.9, 0.1, w / n - 0.3, [0x2f6b3e, 0xa8352c, 0x2d4f8a, 0x7a5236][Math.floor(hsh(k + 13) * 4)], a, F - 0.5, 2.5); continue; } }
+      bx(0.1, 1.35, 0.85, glass, a, F - 0.04, yy); bx(0.13, 1.42, 0.34, shut, a - 0.6, F - 0.06, yy - 0.03); bx(0.13, 1.42, 0.34, shut, a + 0.6, F - 0.06, yy - 0.03);
+      if (f === 1 && i === door && hsh(k + 15) < 0.5) { bx(0.9, 0.12, 1.5, 0xcfc8b8, a, F - 0.45, 3.1 + 0.6); bx(0.05, 0.85, 1.5, 0x2a2a2a, a, F - 0.88, 3.1 + 0.72); }   // balconcino
+    }
+  }
+}
+function chiesa(m, x, y, z, yaw, k, side = 1) {
+  const C = CHURCH, P = frame(x, y, z, yaw, side), F = -C.dp / 2, bx = (W_, H, D_, col, a, b, yy) => { const [px, pz] = P(a, b); m.box(W_, H, D_, col, px, y + yy, pz, yaw); };
+  const wall = 0xe4d9c2, front = 0xeee5d0, stone = 0xd6ccb8, brick = 0xb26b4b, roofC = 0xa94f36;
+  bx(C.dp, C.h + 1.5, C.w, wall, 0, 0, -1.5);                                                            // navata
+  { const [px, pz] = P(0, 0); m.roof(C.w + 0.6, 4.2, C.dp + 0.4, roofC, wall, px, y + C.h, pz, yaw - Math.PI / 2); }      // tetto col colmo verso la strada
+  bx(0.7, C.h + 2.6, C.w + 0.5, front, 0, F - 0.3, -1.5);                                              // facciata
+  { const [px, pz] = P(0, F - 0.3); m.roof(C.w + 0.5, 4.8, 0.7, front, front, px, y + C.h + 1.1, pz, yaw - Math.PI / 2); }  // timpano
+  for (const a of [-C.w / 2 + 0.2, -2.2, 2.2, C.w / 2 - 0.2]) bx(0.3, C.h + 1.0, 0.6, stone, a, F - 0.68, -1.5);          // lesene
+  bx(0.14, 4.4, 2.4, 0x4f3524, 0, F - 0.72, 0); bx(0.16, 0.5, 3.2, stone, 0, F - 0.74, 4.4);                 // portale
+  { const [px, pz] = P(0, F - 0.7); m.geo('cylx', 0.12, 1.45, 1.45, stone, px, y + C.h - 2.6, pz, yaw); m.geo('cylx', 0.16, 1.05, 1.05, 0x2c3136, px, y + C.h - 2.6, pz, yaw); }   // rosone
+  for (const s of [-1, 1]) for (const b of [-5.5, 0, 5.5]) bx(1.1, 3.4, 0.1, 0x2c3136, s * (C.w / 2 + 0.03), b, 6.2);       // finestre alte dei fianchi
+  const ta = C.towerA, tb = F + 3, T = C.towerH;                                                         // campanile di mattoni
+  bx(C.tower, T + 1.5, C.tower, brick, ta, tb, -1.5);
+  for (const yy of [T * 0.45, T - 6.4, T - 0.4]) bx(C.tower + 0.5, 0.45, C.tower + 0.5, stone, ta, tb, yy);              // cornici
+  bx(0.1, 2.8, 1.5, 0x241e1a, ta, tb - C.tower / 2 - 0.04, T - 4.6); bx(1.5, 2.8, 0.1, 0x241e1a, ta - C.tower / 2 - 0.04, tb, T - 4.6); bx(1.5, 2.8, 0.1, 0x241e1a, ta + C.tower / 2 + 0.04, tb, T - 4.6);   // cella campanaria
+  { const [px, pz] = P(ta, tb - C.tower / 2 - 0.08); m.geo('cylx', 0.1, 0.95, 0.95, 0xf2efe6, px, y + T - 9, pz, yaw); m.geo('cylx', 0.14, 0.12, 0.12, 0x222222, px, y + T - 9, pz, yaw); }   // orologio
+  { const [px, pz] = P(ta, tb); m.pyramid(C.tower + 0.4, 5.2, C.tower + 0.4, roofC, px, y + T, pz, yaw); m.box(0.14, 1.6, 0.14, 0x3a3a3a, px, y + T + 5.0, pz, yaw); m.box(0.9, 0.14, 0.14, 0x3a3a3a, px, y + T + 5.9, pz, yaw); }   // cuspide e croce
+}
 /* ---------- stile Realistico: la Bassa bresciana (patch «mondo», scelte di Elia: cascine con i coppi, filari di pioppi, rotoballe, frisone) ----------
    Stessi tipi e stessi ingombri (DECOR_R) dello scenario a blocchi; side = +1 a destra della strada, −1 a sinistra. Quello che manca qui si disegna come prima. */
 const fwd = yaw => [Math.sin(yaw), Math.cos(yaw)], right = yaw => [-Math.cos(yaw), Math.sin(yaw)];
@@ -151,6 +196,13 @@ export const DECOR_REAL = {
   },
   bush: (m, x, y, z, yaw, k) => { m.geo('sph', 1.3, 0.9, 1.3, 0x3f7a30, x, y + 0.7, z, 0, { jit: 0.2, seed: k, ao: 0.5 }); m.geo('sph', 0.9, 0.7, 0.9, 0x4f8c36, x + 0.6, y + 1.0, z + 0.3, 0, { jit: 0.2, seed: k + 2, ao: 0.4 }); },
   flower: (m, x, y, z, yaw, k) => { for (let i = 0; i < 7; i++) m.geo('sph', 0.16, 0.12, 0.16, [0xd9312b, 0xd9312b, 0xf2d14a, 0xf4f1ea, 0x8c6ad8][(k + i) % 5], x + (hsh(k + i) - 0.5) * 2.4, y + 0.35 + hsh(k + i * 5) * 0.25, z + (hsh(k + i * 3) - 0.5) * 2.4); m.geo('sph', 1.2, 0.3, 1.2, 0x5c9440, x, y + 0.1, z, 0, { jit: 0.2, seed: k }); },
+  lamp: (m, x, y, z, yaw = 0, k = 0, side = 1) => {      // lampione di ghisa: braccio e lanterna verso la strada
+    const [rx, rz] = right(yaw), tx = -rx * side, tz = -rz * side;
+    m.geo('cyl', 0.09, 5.0, 0.09, 0x33373b, x, y, z); m.geo('sph', 0.16, 0.12, 0.16, 0x33373b, x, y + 5.0, z);
+    m.box(0.07, 0.07, 1.1, 0x33373b, x + tx * 0.55, y + 4.95, z + tz * 0.55, yaw - Math.PI / 2);
+    m.geo('cone', 0.26, 0.3, 0.26, 0x2b2e31, x + tx * 1.05, y + 4.72, z + tz * 1.05); m.geo('sph', 0.2, 0.26, 0.2, 0xfff1c4, x + tx * 1.05, y + 4.55, z + tz * 1.05);
+  },
+  casa: (...a) => casa(...a), chiesa: (...a) => chiesa(...a),
   fence: (m, x, y, z, yaw) => { const [fx, fz] = fwd(yaw); for (let i = 0; i < 5; i++) m.geo('cyl', 0.08, 1.1, 0.08, 0x8a6e4c, x + fx * (i - 2) * 1.4, y, z + fz * (i - 2) * 1.4); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.85, z, yaw); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.45, z, yaw); }
 };
 export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
@@ -286,7 +338,11 @@ export function makeSprites() {
   S.cyp = tex(16, 48, R => { R(6, 40, 4, 8, '#5a4a2a'); R(3, 8, 10, 34, '#3d5a2a'); R(5, 2, 6, 10, '#4d6e34'); R(3, 8, 3, 34, '#2f4720'); });
   S.pine = tex(32, 48, R => { R(14, 38, 4, 10, '#4a3320'); R(2, 26, 28, 14, '#1f4d36'); R(6, 14, 20, 14, '#26603f'); R(10, 4, 12, 12, '#1f4d36'); R(14, 0, 4, 4, '#f4f8ff'); });
   S.house = tex(64, 48, R => { R(6, 18, 52, 30, '#e8d8b8'); R(0, 6, 64, 14, '#b8553a'); R(6, 0, 52, 8, '#c8654a'); R(28, 28, 10, 20, '#6b4a2b'); R(44, 24, 8, 8, '#7ab0d8'); R(12, 24, 8, 8, '#7ab0d8'); });
-  S.bld = tex(40, 80, R => { R(0, 4, 40, 76, '#4a3a78'); R(0, 4, 6, 76, '#3b2f66'); for (let y = 10; y < 74; y += 9) for (let x = 8; x < 36; x += 10) R(x, y, 5, 5, (x * y) % 3 ? '#ffd96a' : '#2b2450'); });
+  // casa lombarda (intonaco caldo, persiane verdi, coppi) e chiesa col campanile di mattoni: il paese di giorno (scelta di Elia)
+  S.casa = ['#e6c98e', '#dcae7f', '#e8d9bd', '#d8a18c', '#c9876a', '#e9e2d2'].map(wl => tex(40, 40, R => { R(0, 8, 40, 32, wl); R(0, 2, 40, 7, '#b5583c'); R(2, 0, 36, 3, '#c8654a'); R(0, 34, 40, 6, '#9a8a72');
+    for (const y of [12, 22]) for (const x of [5, 17, 29]) { R(x, y, 6, 7, '#2c3136'); R(x - 2, y, 2, 7, '#4d7a4a'); R(x + 6, y, 2, 7, '#4d7a4a'); } R(17, 31, 6, 9, '#5a3e2a'); }));
+  S.chiesa = tex(48, 72, R => { R(0, 40, 30, 32, '#eee5d0'); R(3, 33, 24, 8, '#eee5d0'); R(8, 28, 14, 6, '#eee5d0'); R(12, 54, 6, 18, '#4f3524'); R(11, 43, 8, 8, '#2c3136');
+    R(32, 8, 12, 64, '#b26b4b'); R(31, 22, 14, 2, '#d6ccb8'); R(34, 12, 8, 7, '#241e1a'); R(33, 2, 10, 6, '#a94f36'); R(37, 0, 2, 3, '#3a3a3a'); R(35, 26, 6, 6, '#f2efe6'); });
   S.lamp = tex(16, 48, R => { R(7, 6, 2, 42, '#555'); R(7, 4, 8, 2, '#555'); R(12, 6, 4, 4, '#ffe9a0'); });
   S.cow = tex(40, 24, R => { R(4, 4, 28, 12, '#f4f1ff'); R(8, 4, 10, 6, '#2a2a3a'); R(30, 2, 8, 10, '#f4f1ff'); R(36, 8, 3, 3, '#e8a0a0'); for (const x of [6, 10, 24, 28]) R(x, 16, 3, 8, '#f4f1ff'); });
   S.sheep = tex(28, 18, R => { R(2, 3, 20, 10, '#f0ece0'); R(20, 4, 6, 6, '#3a3a44'); for (const x of [4, 8, 16, 19]) R(x, 13, 2, 5, '#3a3a44'); });
@@ -297,7 +353,6 @@ export function makeSprites() {
   S.flower = tex(24, 16, R => { for (let i = 0; i < 5; i++) { R(2 + i * 5, 6, 1, 10, '#2f7a30'); R(1 + i * 5, 3 + (i % 2) * 2, 3, 3, ['#ff5a5f', '#ffd24a', '#f4f1ff', '#c06aff', '#ff9ad0'][i]); } });
   S.fence = tex(48, 14, R => { for (let i = 0; i < 6; i++) R(2 + i * 8, 0, 2, 14, '#8a6a42'); R(0, 3, 48, 2, '#a8884e'); R(0, 8, 48, 2, '#a8884e'); });
   S.vine = tex(40, 14, R => { for (let i = 0; i < 4; i++) R(i * 10, 2, 8, 12, i % 2 ? '#4f7a2a' : '#5d8a32'); });
-  S.banner = tex(16, 44, R => { R(7, 0, 2, 44, '#555'); R(8, 4, 8, 14, '#ff5a5f'); });
   S.ped = c => tex(12, 28, R => { R(2, 14, 3, 14, '#2a3050'); R(7, 14, 3, 14, '#2a3050'); R(1, 6, 10, 10, c); R(3, 0, 6, 6, '#f0b890'); R(3, 0, 6, 2, '#3a2a1a'); });
   S.car = (c, f) => tex(40, 24, R => { R(2, 10, 36, 10, c); R(8, 2, 24, 10, c); R(10, 4, 20, 6, f ? '#9fd4ff' : '#27324a'); R(2, 20, 6, 4, '#111'); R(32, 20, 6, 4, '#111'); R(4, 12, 6, 3, f ? '#fff6b0' : '#ff3030'); R(30, 12, 6, 3, f ? '#fff6b0' : '#ff3030'); });
   // auto vista di lato, col muso a destra (right = true) o a sinistra: per chi attraversa e per chi gira in rotonda

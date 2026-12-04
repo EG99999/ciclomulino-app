@@ -167,6 +167,34 @@ export function wkSync() {
 const envOf = z => ROUTE ? ROUTE.env(z) : wkOn() ? wkEnv(z) : envAt(z);
 /** ambiente alla distanza assoluta d, compreso quello scelto a mano */
 export const envD = d => V.theme !== 'auto' ? V.theme : envOf(d);
+/* ---------- paesi (patch «mondo», strato 3, scelte di Elia): dove comincia, dov'è la chiesa, come si chiama ----------
+   Strada del workout: i tratti PAESE della previsione, coi nomi veri dei paesi attorno a Chiari (a giro, da un punto diverso a ogni seduta).
+   Percorso vero: i paesi grandi del file (c = 1), chiesa al centro vero e nome vero. Giro dei 4 ambienti: un paese ogni 3,6 km.
+   PAESE bloccato a mano: paese continuo, una chiesa ogni 1,3 km e niente cartelli. La chiesa sta a una distanza fissa dall'inizio:
+   la fine del paese, quando si costruisce il primo pezzo, può non essere ancora prevista. Niente Math.random qui (i test lo fissano). */
+export const TOWN_NAMES = ['Castrezzato', 'Rovato', 'Coccaglio', 'Cologne', 'Pontoglio', 'Rudiano', 'Castelcovati', 'Trenzano', "Urago d'Oglio", 'Roccafranca',
+  'Comezzano-Cizzago', "Palazzolo sull'Oglio", 'Erbusco', 'Travagliato', 'Berlingo', 'Lograto', 'Cazzago San Martino', 'Pompiano', 'Orzinuovi', 'Maclodio', 'Chiari'];
+export const TOWN_LOCK = 1300, CHURCH_AT = 200;
+const townName = i => TOWN_NAMES[((i % TOWN_NAMES.length) + TOWN_NAMES.length) % TOWN_NAMES.length];
+const churchSide = n => hsh(Math.round(n) * 7 + 4111) < 0.5 ? -1 : 1;
+/** paese alla distanza assoluta d: { i, start, church (distanza della chiesa), side (lato della chiesa), name } oppure null */
+export function townOf(d) {
+  if (V.theme !== 'auto') { if (V.theme !== 'city') return null; const i = Math.floor(d / TOWN_LOCK), s = i * TOWN_LOCK; return { i, start: s, church: s + TOWN_LOCK / 2, side: churchSide(i), name: townName(i + 3) }; }
+  if (ROUTE) {
+    if (ROUTE.env(d) !== 'city') return null;
+    const L = ROUTE.len, lap = Math.floor(d / L); let best = null;
+    ROUTE.places.forEach((p, j) => { if (!p.c) return; for (const l of [lap - 1, lap, lap + 1]) { const c = l * L + p.d; if (Math.abs(c - d) < 600 && (!best || Math.abs(c - d) < Math.abs(best.church - d))) best = { i: l * ROUTE.places.length + j, start: c - 600, church: c, side: churchSide(c), name: p.n }; } });
+    return best;
+  }
+  if (envOf(d) !== 'city') return null;
+  if (wkOn()) {
+    const S = WK.segs; let j = 0, n = 0; while (j + 1 < S.length && S[j + 1].d0 <= d) j++;
+    for (let i = 0; i < j; i++) if (S[i].env === 'city') n++;
+    return { i: n, start: S[j].d0, church: S[j].d0 + CHURCH_AT, side: churchSide(S[j].d0), name: townName(n + Math.floor(hsh(WK.gen * 977 + 13) * TOWN_NAMES.length)) };
+  }
+  const P = ENV_LEN * 4, i = Math.floor((d - ENV_LEN * 3) / P), s = i * P + ENV_LEN * 3;
+  return { i, start: s, church: s + ENV_LEN / 2, side: churchSide(s), name: townName(i * 7) };
+}
 const tk = k => TH[k] || TH.country;
 function palette() {
   if (V.theme !== 'auto') { V.env = V.theme; return tk(V.theme); }

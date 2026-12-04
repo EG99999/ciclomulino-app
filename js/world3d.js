@@ -4,14 +4,14 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, TOWN, CHURCH, casaDims } from './layout3d.js';
 import * as M from './models3d.js';
 
 const V = G.V;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** terreno mosso per ambiente (patch «mondo»): pianura e paese quasi piatti, Franciacorta come prima, Prealpi più ripide */
 const TERR_K = { country: 0.12, city: 0.04, hills: 1, mountains: 1.5 };
-const GROUND = { country: [0x5aa844, 0x4e9a3a], hills: [0xb9c25a, 0xa3b04a], mountains: [0x5f8f5f, 0x547f55], city: [0x4a4a5c, 0x424254] };
+const GROUND = { country: [0x5aa844, 0x4e9a3a], hills: [0xb9c25a, 0xa3b04a], mountains: [0x5f8f5f, 0x547f55], city: [0x7aa14c, 0x6e9544] };          // paese di giorno (scelta di Elia): orti e giardini dietro le case
 export const STYLES = {
   voxel: { name: 'Voxel', px: 4, levels: 7, dither: 0.0, blur: 0, bloom: 0, vig: 0.25, grain: 0, top: 0x5aa6ea, bottom: 0xd6efff, fog: [0xd6efff, 70, 280], W: 90, amp: 9, quant: 1.5, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdff0ff, 0x6b8a4a, 0.9], sun: [0xfff2d0, 0.85], sprite: false, mountains: true, flat: true, view: 260 },
   ps1: { name: 'Low-poly retrò', px: 2.5, levels: 9, dither: 0.7, blur: 0, bloom: 0.1, vig: 0.45, grain: 0.07, top: 0x2b2160, bottom: 0xff9c6b, fog: [0xc47a86, 25, 190], W: 90, amp: 13, quant: 0, lim: 40, skirt: false, ortho: false, fov: 62, hemi: [0xffc7a0, 0x3a2a55, 0.75], sun: [0xff9a55, 0.95], sprite: false, mountains: true, flat: true, view: 200,
@@ -25,7 +25,7 @@ export const STYLES = {
 const SUN = (([x, y, z]) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; })([-0.42, 0.52, -0.74]);
 const HI_SCALE = [1, 0.85, 0.72, 0.6];                 // risoluzione adattiva del Realistico: si scende di un gradino se i fotogrammi arrivano lenti
 /** colori del Realistico: campi della Bassa (mais, prato, frumento, erba medica, arato), vigne e prati di Franciacorta, prati e boschi delle Prealpi, paese */
-const FIELDS = { country: [0x5f9a3a, 0x7fb24e, 0xcdb35f, 0x4f8f3f, 0x95b955, 0x8c6f50, 0x6ea844], hills: [0x7a9f48, 0x8bb056, 0x6c9442, 0x9db766], mountains: [0x5c8d48, 0x4c7a3e, 0x6b9a50, 0x557f44], city: [0xb9b09e, 0xaca390] };
+const FIELDS = { country: [0x5f9a3a, 0x7fb24e, 0xcdb35f, 0x4f8f3f, 0x95b955, 0x8c6f50, 0x6ea844], hills: [0x7a9f48, 0x8bb056, 0x6c9442, 0x9db766], mountains: [0x5c8d48, 0x4c7a3e, 0x6b9a50, 0x557f44], city: [0x6f9a45, 0x7da650, 0x8f9a72, 0x668f40] };
 const colorMix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 /** pedoni sul marciapiede (layout3d.PED_LAT, 4,45 m): fuori dai mezzi della strada, dallo scenario e dalle auto ferme agli incroci. Prima camminavano a 7-12 m, dentro case, palazzi e alberi. */
 export const pedLat = m => m.side * (PED_LAT + (m.dodge || 0));      // dodge (scene.js, negativo): un passo verso la strada per girare attorno a chi sta fermo
@@ -38,7 +38,9 @@ function gpuName(r) {
 }
 const SH_R = 38;                                     // mezzo lato (m) del quadrato dove il sole del Realistico disegna le ombre, attorno al ciclista
 /** Realistico: scenario lontano (44–100 m) solo dove fa paesaggio: filari e cascine in pianura, cipressi in Franciacorta, abeti in Prealpi */
-const FAR_PICK = (env, r) => env === 'country' ? (r < .62 ? 'tree' : r < .85 ? 'house' : null) : env === 'hills' ? (r < .45 ? 'cyp' : r < .65 ? 'house' : r < .85 ? 'tree' : null) : env === 'mountains' ? (r < .75 ? 'pine' : null) : null;
+/** HD-2D: larghezza e altezza (m) dello sprite di ogni elemento di scenario (la casa è alta quanto i suoi piani). Ogni tipo che lo scenario mette deve esserci (test) */
+export const SPRITE_SIZE = { tree: [5, 6.3], cyp: [2.2, 6.6], pine: [4.5, 6.8], house: [8, 6], cow: [3, 1.8], sheep: [1.8, 1.2], goat: [1.8, 1.4], bush: [2.6, 1.7], rock: [3.6, 2.2], hay: [2.4, 2], flower: [2.6, 1.5], fence: [5, 1.4], vine: [5, 1.6], lamp: [1.6, 5], casa: [9, 9], chiesa: [16, 24] };
+export const FAR_PICK = (env, r) => env === 'country' ? (r < .62 ? 'tree' : r < .85 ? 'house' : null) : env === 'hills' ? (r < .45 ? 'cyp' : r < .65 ? 'house' : r < .85 ? 'tree' : null) : env === 'mountains' ? (r < .75 ? 'pine' : null) : null;
 export class World3D {
   constructor(canvas) {
     this.canvas = canvas; this.ok = false; this.on = false; this.style = STYLES.voxel; this.key = 'voxel'; this.quality = 3; this.chunks = new Map(); this.movObj = new Map(); this.cross = new Map(); this.birds = []; this.route = null; this.sprites = null;
@@ -216,13 +218,13 @@ void main(){
   clearActors() { for (const o of this.movObj.values()) this.actors.remove(o.g); this.movObj.clear(); if (this.people) { for (const g of this.people.values()) this.actors.remove(g); this.people.clear(); } for (const o of this.cross.values()) this.actors.remove(o); this.cross.clear(); if (this.rider) { this.actors.remove(this.rider.g); this.rider = null; } for (const b of this.birds) this.actors.remove(b.g); this.birds = []; this.sig = ''; if (this.fp) { this.persp.remove(this.fp); this.fp = null; } }
   _groundColor(d, lat, row) {
     const env = this.envOf(d), env2 = this.envOf(d + 40), base = GROUND[env] || GROUND.country, other = GROUND[env2] || base, ch = Math.floor(d / 8 + lat / 10) % 2 ? 0 : 1;
-    if (Math.abs(lat) < 6) return new THREE.Color(env === 'city' ? 0x6a6a7a : 0x8a8a70);
+    if (Math.abs(lat) < 6) return new THREE.Color(env === 'city' ? 0x9c978c : 0x8a8a70);
     return colorMix(base[ch], other[ch], env === env2 ? 0 : 0.5);
   }
   /** terreno del Realistico: banchina di ghiaia, prato del ciglio, poi campi a appezzamenti (70 m lungo la strada, 38 m di profondità) */
   _groundReal(d, lat) {
     const a = Math.abs(lat), env = this.envOf(d);
-    if (a < 5) return new THREE.Color(env === 'city' ? 0xb8b1a4 : 0x9d9785);
+    if (a < 5 || a < 7 && env === 'city') return new THREE.Color(env === 'city' ? 0xa9a59b : 0x9d9785);      // in paese il marciapiede arriva alle facciate
     const pick = e => { if (a < 7 && e !== 'city') return 0x83b154; const P = FIELDS[e] || FIELDS.country, side = lat < 0 ? 1 : 0, w = e === 'country' ? 70 : 45;
       return P[Math.floor(hsh(Math.floor((d + side * 37) / w) * 131 + Math.floor((a - 7) / 38) * 17 + side * 7919) * P.length) % P.length]; };
     const e2 = this.envOf(d + 40), c1 = new THREE.Color(pick(env)); return e2 === env ? c1 : c1.lerp(new THREE.Color(pick(e2)), 0.5);
@@ -247,6 +249,17 @@ void main(){
     this._surf = s0;
     for (let d = d0; d < d1 - 1e-6; d += 4) { if (this.envOf(d + 2) !== 'mountains') continue;
       for (const side of [-1, 1]) { const q = P.frame(d, side * 5.0), m = P.frame(d + 2, side * 5.0); E.box(0.12, 0.78, 0.12, 0x8f969c, q.x, q.y, q.z, q.yaw); E.box(0.08, 0.3, 4.05, 0xc5cacf, m.x, m.y + 0.42, m.z, m.yaw); } }
+  }
+  /** paese: marciapiede fino alle facciate (interrotto dalle strade laterali) e sagrato davanti alla chiesa. Non sono strade: mezzi e pedoni non ci salgono */
+  _townGround(R, d0, d1, roads, town) {
+    const s0 = this._surf, col = this.style.hi ? 0xa9a59b : 0x9c978c, pav = this.style.hi ? 0xc9c0ae : 0xb8ae98; this._surf = null;
+    for (const side of [-1, 1]) {
+      let a = null; const flush = b => { if (a != null) this._drape(R, a, b, side > 0 ? ROAD_HALF : -TOWN.facade, side > 0 ? TOWN.facade : -ROAD_HALF, col, -0.07); a = null; };
+      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'city' && !onSideRoad(roads, d + 2, side * 5.2, 1.5); if (ok && a == null) a = d; if (!ok) flush(d); }
+      flush(d1);
+    }
+    for (const it of town) if (it.type === 'chiesa') { const l0 = TOWN.facade - 0.2, l1 = TOWN.facade + TOWN.churchFront + 0.5, [a, b] = sagratoOf(it); this._drape(R, a, b, it.side > 0 ? l0 : -l1, it.side > 0 ? l1 : -l0, pav, -0.06); }
+    this._surf = s0;
   }
   _buildChunk(c) {
     const st = this.style, P = this.path, grp = new THREE.Group(), d0 = c * CH, d1 = d0 + CH, step = terrainStep(st.quant);     // lo stesso passo di groundH
@@ -291,6 +304,8 @@ void main(){
       const R2 = { ...DECOR_R, house: 7.0 }; items = chunkDecor(c, { ...dOpt, R: R2, inner: e => e === 'country' ? 8.2 : DECOR_IN });
       items.push(...chunkDecor(c, { ...dOpt, R: R2, lim: 100, density: 13, salt: 3, inner: () => 44, pick: FAR_PICK }));      // entro 110 m: più in là, nelle curve strette, il terreno si ripiega su se stesso
     } else items = chunkDecor(c, dOpt);
+    const town = townDecor(c, { ...dOpt, townOf: d => G.townOf(d), roadsAt: (a, b) => this._sideRoads(a, b) }); items.push(...town);
+    this._townGround(R, d0, d1, roads, town);
     if (st.sprite) {
       for (const it of items) { const s = this._decorSprite(it); if (s) grp.add(s); }
     } else for (const it of items) { const fn = (st.hi && M.DECOR_REAL[it.type]) || M.DECOR[it.type]; if (fn) fn(D, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat), it.env); }
@@ -376,8 +391,8 @@ void main(){
   /** strade fuori carreggiata (incroci, rotonde, immissioni) nel tratto [a, b): lì non va lo scenario */
   _sideRoads(a, b) { return sideRoads(a, b, { XING: G.XING, TRACK: G.TRACK, features: G.features, on: d => this.envOf(d) !== 'mountains', W: this.style.W }); }
   _decorSprite(it) {
-    const S = this.sprites, size = { tree: [5, 6.3, S.tree], cyp: [2.2, 6.6, S.cyp], pine: [4.5, 6.8, S.pine], house: [8, 6, S.house], cow: [3, 1.8, S.cow], sheep: [1.8, 1.2, S.sheep], goat: [1.8, 1.4, S.goat], bush: [2.6, 1.7, S.bush], rock: [3.6, 2.2, S.rock], hay: [2.4, 2, S.hay], flower: [2.6, 1.5, S.flower], fence: [5, 1.4, S.fence], vine: [5, 1.6, S.vine], bld: [6 + hsh(it.k) * 3, 12 + hsh(it.k + 5) * 12, S.bld], lamp: [1.6, 5, S.lamp], banner: [1.4, 4.4, S.banner] }[it.type];
-    if (!size) return null; const s = M.sprite(size[2], size[0], size[1], it.y); s.position.x = it.x; s.position.z = it.z; return s;
+    const sz = SPRITE_SIZE[it.type], t = this.sprites[it.type]; if (!sz || !t) return null;
+    const [w, h] = it.type === 'casa' ? [sz[0], casaDims(it.k).h + 2] : sz, s = M.sprite(Array.isArray(t) ? t[it.k % t.length] : t, w, h, it.y); s.position.x = it.x; s.position.z = it.z; return s;
   }
   _ensureChunks() {
     const a = Math.floor((V.dist - 90) / CH), b = Math.floor((V.dist + this.style.view) / CH); let built = 0;

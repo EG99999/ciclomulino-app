@@ -5,10 +5,11 @@
 // i pedoni non entrano negli edifici, la transenna dei lavori è larga quanto quella che il ciclista evita.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as G from '../js/scene.js';
-import { World3D, STYLES, pedLat } from '../js/world3d.js';
+import { World3D, STYLES, pedLat, SPRITE_SIZE, FAR_PICK } from '../js/world3d.js';
+import { readFileSync } from 'node:fs';
 import * as M from '../js/models3d.js';
 import { Path } from '../js/path3d.js';
-import { CH, ROAD_HALF, DECOR_R, chunkDecor, terrainLats, groundH } from '../js/layout3d.js';
+import { CH, ROAD_HALF, DECOR_R, chunkDecor, townDecor, decorType, casaDims, TOWN, CHURCH, terrainLats, groundH } from '../js/layout3d.js';
 
 /* ---------- THREE minimo: quanto basta per costruire la geometria in Node ---------- */
 class Color {
@@ -136,6 +137,13 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
     for (let i = 0; i < m.p.length; i += 3) inner = Math.min(inner, Math.abs(it.lat + (m.p[i] - it.x) * rx + (m.p[i + 2] - it.z) * rz));
     n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
   }
+  const townOf = d => ({ i: Math.floor(d / 1300), start: Math.floor(d / 1300) * 1300, church: Math.floor(d / 1300) * 1300 + 650, side: Math.floor(d / 1300) % 2 ? 1 : -1, name: 'X' });
+  for (const D of [M.DECOR, M.DECOR_REAL]) for (let c = 0; c < 30; c++) for (const it of townDecor(c, { envOf: () => 'city', townOf, path: p, amp: 9 })) {      // paese: case, chiesa, lampioni
+    const m = new M.Merger(); D[it.type](m, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat), 'city');
+    const rx = -Math.cos(it.yaw), rz = Math.sin(it.yaw); let inner = Infinity;
+    for (let i = 0; i < m.p.length; i += 3) inner = Math.min(inner, Math.abs(it.lat + (m.p[i] - it.x) * rx + (m.p[i + 2] - it.z) * rz));
+    n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
+  }
   assert.ok(n > 3000, 'controllati ' + n); assert.deepEqual(inside.slice(0, 5), [], 'elementi nella fascia dei pedoni (' + hi.toFixed(2) + ' m)');
   // mezzi della strada (logica di scene.js, mezza larghezza dei modelli 3D) e auto degli incroci ferme alla linea
   const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');
@@ -209,15 +217,44 @@ test('animali: corpo lungo nella direzione di testa e zampe (prima era ruotato d
     for (const l of legs) assert.ok(l.cx > body.x0 && l.cx < body.x1 && l.cz > body.z0 && l.cz < body.z1, type + ': zampe sotto il corpo');
   }
 });
-test('palazzi: finestre sulla facciata anche quando la strada gira; lampioni col braccio verso la strada', () => {
-  for (const yaw of [0, 0.7, -1.2]) {
-    const m = new M.Merger(); M.DECOR.bld(m, 10, 0, 20, yaw, 3); const cs = Math.cos(yaw), sn = Math.sin(yaw), bx = boxes(m);
-    const loc = b => ({ lx: (b.cx - 10) * cs - (b.cz - 20) * sn, lz: (b.cx - 10) * sn + (b.cz - 20) * cs });       // dal mondo al palazzo (inverso di Merger.box)
-    let wmin = Infinity; for (let v = 0; v < 20; v++) { const dx = m.p[v * 3] - 10, dz = m.p[v * 3 + 2] - 20; wmin = Math.min(wmin, dx * sn + dz * cs); }   // faccia −z del palazzo
-    for (const b of bx.slice(1)) { const q = loc(b); assert.ok(Math.abs(q.lz - (wmin - 0.05)) < 0.12, `yaw ${yaw}: finestra a ${q.lz.toFixed(2)}, facciata a ${wmin.toFixed(2)}`); assert.ok(Math.abs(q.lx) < -wmin, 'finestra dentro la facciata'); }
+test('paese: case e chiesa con la facciata sul marciapiede, dal lato giusto, anche quando la strada gira; lampioni col braccio verso la strada', () => {
+  for (const D of [M.DECOR, M.DECOR_REAL]) for (const side of [1, -1]) for (const yaw of [0, 0.7, -1.2]) for (const [type, k] of [['casa', 90003], ['casa', 90010], ['chiesa', 7]]) {
+    const { w, dp } = type === 'casa' ? casaDims(k) : { w: CHURCH.w, dp: CHURCH.dp }, front = type === 'casa' ? TOWN.facade : TOWN.facade + TOWN.churchFront;
+    const rx = -Math.cos(yaw), rz = Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw), lat = side * (front + dp / 2), m = new M.Merger();
+    D[type](m, rx * lat, 0, rz * lat, yaw, k, side, 'city');
+    let lo = Infinity, hi = -Infinity, a0 = Infinity, a1 = -Infinity;
+    for (let i = 0; i < m.p.length; i += 3) { const l = (m.p[i] * rx + m.p[i + 2] * rz) * side, a = m.p[i] * fx + m.p[i + 2] * fz; lo = Math.min(lo, l); hi = Math.max(hi, l); a0 = Math.min(a0, a); a1 = Math.max(a1, a); }
+    const tag = `${type} ${k} lato ${side} yaw ${yaw}`;
+    assert.ok(lo > front - 1.0 && lo < front + 0.1, `${tag}: davanti a ${lo.toFixed(2)} m, facciata a ${front} m`);
+    assert.ok(hi < front + dp + 0.6, `${tag}: dietro fino a ${hi.toFixed(2)} m`);
+    const A0 = type === 'casa' ? -w / 2 : -w / 2, A1 = type === 'casa' ? w / 2 : CHURCH.towerA + CHURCH.tower / 2;
+    assert.ok(a0 > A0 - 0.6 && a1 < A1 + 0.6, `${tag}: lungo la strada ${a0.toFixed(2)}…${a1.toFixed(2)}, pianta ${A0.toFixed(2)}…${A1.toFixed(2)}`);
   }
   for (const side of [1, -1]) for (const yaw of [0, 0.9]) {
     const m = new M.Merger(); M.DECOR.lamp(m, 0, 0, 0, yaw, 1, side); const [, , bulb] = boxes(m), rx = -Math.cos(yaw), rz = Math.sin(yaw);
     const lat = bulb.cx * rx + bulb.cz * rz; assert.ok(side > 0 ? lat < -0.5 : lat > 0.5, `lampione a ${side > 0 ? 'destra' : 'sinistra'}: la luce sporge verso la strada (${lat.toFixed(2)})`);
   }
+});
+
+/* ---------- ogni tipo di scenario ha il suo modello, il suo ingombro e il suo sprite ---------- */
+test('scenario: ogni tipo che il mondo mette ha modello a blocchi, ingombro (DECOR_R) e sprite HD-2D', () => {
+  const types = new Set(), p = new Path(null), src = readFileSync(new URL('../js/models3d.js', import.meta.url), 'utf8');
+  for (const env of ['country', 'hills', 'mountains', 'city']) for (let r = 0; r < 1; r += 0.005) { for (const f of [decorType, FAR_PICK]) { const t = f(env, r); if (t) types.add(t); } }
+  for (let c = 0; c < 10; c++) for (const it of townDecor(c, { envOf: () => 'city', townOf: d => ({ i: 0, start: 0, church: 300, side: 1, name: 'X' }), path: p, amp: 9 })) types.add(it.type);
+  for (const t of ['casa', 'chiesa', 'lamp']) assert.ok(types.has(t), 'il paese mette ' + t);
+  for (const t of types) {
+    assert.equal(typeof M.DECOR[t], 'function', t + ': modello a blocchi'); assert.ok(DECOR_R[t] > 0, t + ': ingombro'); assert.ok(SPRITE_SIZE[t], t + ': misura dello sprite');
+    assert.ok(src.includes(' S.' + t + ' ='), t + ': sprite disegnato in makeSprites');
+  }
+});
+test('paese nel mondo 3D (PAESE bloccato): case e chiesa posate sul terreno, fuori dalle strade delle auto, in ogni stile', () => {
+  V.theme = 'city';
+  try {
+    for (const key of ['voxel', 'ps1', 'iso', 'real']) {
+      const w = world(key); let worst = 0, n = 0, types = new Set();
+      for (let c = 0; c < 24; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { types.add(it.type); const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
+      assert.ok(types.has('casa') && types.has('chiesa') && types.has('lamp'), key + ': ' + [...types].join(', '));
+      assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
+    }
+  } finally { V.theme = 'country'; }
 });

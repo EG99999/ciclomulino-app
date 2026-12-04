@@ -35,7 +35,7 @@ test('scenario: deterministico, fuori dalla strada, tipi in base all\'ambiente',
   const a = chunkDecor(3, opts('country')), b = chunkDecor(3, opts('country')); assert.deepEqual(a, b); assert.ok(a.length > 12 && a.length < 60, 'n. elementi ' + a.length);
   for (const it of a) assert.ok(Math.abs(it.lat) >= 6.4 && Math.abs(it.lat) <= 40);
   const m = chunkDecor(5, opts('mountains')).map(i => i.type); assert.ok(m.includes('pine')); assert.ok(!m.includes('house') && !m.includes('bld'));
-  const c = chunkDecor(5, opts('city')).map(i => i.type); assert.ok(c.every(t => ['bld', 'lamp', 'banner'].includes(t)));
+  assert.deepEqual(chunkDecor(5, opts('city')), [], 'in paese case, chiesa e lampioni li mette townDecor (test/paesi.test.js)');
   assert.equal(decorType('country', 0.1), 'tree'); assert.equal(terrainH(100, 0, 9, 1.5), 0); assert.ok(Math.abs(terrainH(100, 40, 9)) > 0);
 });
 test('ostacoli e incroci: ogni ostacolo cade nel pezzo giusto, ripetuto a ogni giro', () => {
