@@ -26,6 +26,7 @@ const LATS = new Map();
 export function terrainLats(W = 90) {
   let a = LATS.get(W); if (a) return a;
   a = [-W, -W * 0.55, -4.4, 4.4, W * 0.55, W]; for (let l = 6; l <= 46; l += 5) a.push(l, -l);
+  if (W >= 105) for (let l = 58; l < W - 6; l += 12) a.push(l, -l);       // stile Realistico (terreno largo 110 m): campi fitti anche lontano, sennò i colori si stemperano
   a = a.filter(v => Math.abs(v) <= W + 1e-9).sort((x, y) => x - y).filter((v, i, s) => !i || v - s[i - 1] > 0.5);
   LATS.set(W, a); return a;
 }
@@ -90,15 +91,17 @@ export function decorType(env, r) {
 }
 /** raggio (m) che ogni elemento occupa attorno al suo centro, ruotato come capita */
 export const DECOR_R = { bld: 6.6, house: 5.2, vine: 4.4, fence: 3.2, tree: 2.7, pine: 2.7, rock: 2.4, hay: 1.9, bush: 1.7, cow: 1.8, sheep: 1.2, goat: 1.2, cyp: 1.3, flower: 1.8, lamp: 1.2, banner: 1.2 };
-/** elenco degli elementi di scenario del pezzo c. opts: { envOf(d), path, amp, quant, lim, density, W, roads } (roads = sideRoads(...): lì niente scenario) */
+/** elenco degli elementi di scenario del pezzo c. opts: { envOf(d), path, amp, quant, lim, density, W, roads } (roads = sideRoads(...): lì niente scenario).
+ *  Facoltativi (stile Realistico): R = ingombri al posto di DECOR_R, inner(env) = da dove comincia lo scenario (m dal centro), pick(env, r) = tipo, salt = altra serie casuale */
 export function chunkDecor(c, opts) {
-  const { envOf, path, amp, quant = 0, lim = 40, density = 7, W = 90, roads = null } = opts, out = [], d0 = c * CH;
+  const { envOf, path, amp, quant = 0, lim = 40, density = 7, W = 90, roads = null, R = DECOR_R, inner = null, pick = decorType, salt = 0 } = opts, out = [], d0 = c * CH;
   for (let j = 0; j * density < CH; j++) {
-    const seed = c * 1009 + j * 31, d = d0 + j * density + hsh(seed + 1) * density * 0.9;
+    const seed = c * 1009 + j * 31 + salt * 7919, d = d0 + j * density + hsh(seed + 1) * density * 0.9;
     for (let side = -1; side <= 1; side += 2) {
       if (hsh(seed + (side > 0 ? 7 : 3)) < 0.28) continue;                 // non ovunque: lascia respirare il paesaggio
-      const env = envOf(d), type = decorType(env, hsh(seed + 17 + side * 5)), base = DECOR_IN + (DECOR_R[type] || 2), lat = side * (base + hsh(seed + 11 + side) * Math.max(6, lim - base));      // mai un edificio o una casa sulla strada: la distanza minima dipende da quanto è grande
-      if (roads && onSideRoad(roads, d, lat, DECOR_R[type] || 2)) continue;     // né sulle strade laterali di incroci, rotonde e immissioni
+      const env = envOf(d), type = pick(env, hsh(seed + 17 + side * 5)), r = R[type] || 2, base = (inner ? inner(env) : DECOR_IN) + r, lat = side * (base + hsh(seed + 11 + side) * Math.max(6, lim - base));      // mai un edificio o una casa sulla strada: la distanza minima dipende da quanto è grande
+      if (!type) continue;
+      if (roads && onSideRoad(roads, d, lat, r)) continue;     // né sulle strade laterali di incroci, rotonde e immissioni
       const f = path.frame(d, lat), y = f.y + groundH(d, lat, amp, quant, W);
       out.push({ type, env, x: f.x, y, z: f.z, yaw: f.yaw, k: seed + (side > 0 ? 1 : 0), d, lat });
     }

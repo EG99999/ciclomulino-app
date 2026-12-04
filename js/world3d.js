@@ -4,7 +4,7 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings } from './layout3d.js';
 import * as M from './models3d.js';
 
 const V = G.V;
@@ -17,19 +17,34 @@ export const STYLES = {
   ps1: { name: 'Low-poly retrò', px: 2.5, levels: 9, dither: 0.7, blur: 0, bloom: 0.1, vig: 0.45, grain: 0.07, top: 0x2b2160, bottom: 0xff9c6b, fog: [0xc47a86, 25, 190], W: 90, amp: 13, quant: 0, lim: 40, skirt: false, ortho: false, fov: 62, hemi: [0xffc7a0, 0x3a2a55, 0.75], sun: [0xff9a55, 0.95], sprite: false, mountains: true, flat: true, view: 200,
     mtn: [0x3a2a68, 0x46327c, 0x7a5f9e] },     // montagne lontane: oltre la nebbia (190 m) sarebbero triangoli rosa pieni contro il cielo viola; qui sagome viola senza nebbia
   iso: { name: 'Diorama isometrico', px: 3, levels: 10, dither: 0.25, blur: 0.9, bloom: 0, focus: 0.5, vig: 0.5, grain: 0, top: 0xe9dcbc, bottom: 0xe9dcbc, fog: null, W: 24, amp: 2.2, quant: 0, lim: 20, skirt: true, ortho: true, fov: 50, hemi: [0xffffff, 0xa6a0c4, 0.75], sun: [0xfff1d4, 1.0], sprite: false, mountains: false, flat: false, view: 110, bg: 0xe9dcbc },
-  hd2d: { name: 'HD-2D', px: 1, levels: 0, dither: 0, blur: 0.55, bloom: 0.3, focus: 0.72, vig: 0.55, grain: 0.02, top: 0x3c78c8, bottom: 0xffd9a0, fog: [0xf3d9b0, 45, 320], W: 100, amp: 11, quant: 0, lim: 42, skirt: false, ortho: false, fov: 34, hemi: [0xfff0d8, 0x7a8a60, 0.8], sun: [0xffcf90, 1.05], sprite: true, mountains: true, flat: false, view: 300 }
+  hd2d: { name: 'HD-2D', px: 1, levels: 0, dither: 0, blur: 0.55, bloom: 0.3, focus: 0.72, vig: 0.55, grain: 0.02, top: 0x3c78c8, bottom: 0xffd9a0, fog: [0xf3d9b0, 45, 320], W: 100, amp: 11, quant: 0, lim: 42, skirt: false, ortho: false, fov: 34, hemi: [0xfff0d8, 0x7a8a60, 0.8], sun: [0xffcf90, 1.05], sprite: true, mountains: true, flat: false, view: 300 },
+  // Realistico (patch «mondo», scelta di Elia «tipo Zwift»): risoluzione piena e antialias, ombre vere, forme morbide, Bassa bresciana e Prealpi sempre a nord
+  real: { name: 'Realistico', px: 1, hi: true, levels: 0, dither: 0, blur: 0, bloom: 0, vig: 0.16, grain: 0, grade: 1, top: 0x3a86dc, bottom: 0xd5e6f1, fog: [0xd5e6f1, 110, 330], W: 110, amp: 9, quant: 0, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdcecff, 0x7c8b58, 0.58], sun: [0xfff1dc, 1.2], sprite: false, mountains: false, alps: true, shadows: true, smooth: true, flat: false, view: 300 }
 };
+/** sole del Realistico: da sud-est, alto 31° (+z = nord, x = −est). Lo stesso vettore per il disco nel cielo, la luce e le ombre */
+const SUN = (([x, y, z]) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; })([-0.42, 0.52, -0.74]);
+const HI_SCALE = [1, 0.85, 0.72, 0.6];                 // risoluzione adattiva del Realistico: si scende di un gradino se i fotogrammi arrivano lenti
+/** colori del Realistico: campi della Bassa (mais, prato, frumento, erba medica, arato), vigne e prati di Franciacorta, prati e boschi delle Prealpi, paese */
+const FIELDS = { country: [0x5f9a3a, 0x7fb24e, 0xcdb35f, 0x4f8f3f, 0x95b955, 0x8c6f50, 0x6ea844], hills: [0x7a9f48, 0x8bb056, 0x6c9442, 0x9db766], mountains: [0x5c8d48, 0x4c7a3e, 0x6b9a50, 0x557f44], city: [0xb9b09e, 0xaca390] };
 const colorMix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 /** pedoni sul marciapiede (layout3d.PED_LAT, 4,45 m): fuori dai mezzi della strada, dallo scenario e dalle auto ferme agli incroci. Prima camminavano a 7-12 m, dentro case, palazzi e alberi. */
 export const pedLat = m => m.side * (PED_LAT + (m.dodge || 0));      // dodge (scene.js, negativo): un passo verso la strada per girare attorno a chi sta fermo
 /** quota (sopra la mezzeria) di un'auto di rotonda o immissione: sulla piazza o sulla strada laterale (sideY), sennò sull'asfalto */
 export const autoY = (c, d, sideY) => c.kind === 'ring' || Math.abs(c.m) > ROAD_HALF ? sideY(d, c.m) : 0.05;
 
+/** nome della scheda video (riga di debug: dice se Edge usa la NVIDIA o la Intel) */
+function gpuName(r) {
+  try { const gl = r.getContext(), ex = gl.getExtension('WEBGL_debug_renderer_info'), s = String(ex ? gl.getParameter(ex.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)), m = s.match(/ANGLE \([^,]*,\s*(.+?)\s*(?:\(0x[0-9a-f]+\)|Direct3D|OpenGL|Vulkan|,)/i); return (m ? m[1] : s).slice(0, 80); } catch (e) { return '?'; }
+}
+const SH_R = 38;                                     // mezzo lato (m) del quadrato dove il sole del Realistico disegna le ombre, attorno al ciclista
+/** Realistico: scenario lontano (44–100 m) solo dove fa paesaggio: filari e cascine in pianura, cipressi in Franciacorta, abeti in Prealpi */
+const FAR_PICK = (env, r) => env === 'country' ? (r < .62 ? 'tree' : r < .85 ? 'house' : null) : env === 'hills' ? (r < .45 ? 'cyp' : r < .65 ? 'house' : r < .85 ? 'tree' : null) : env === 'mountains' ? (r < .75 ? 'pine' : null) : null;
 export class World3D {
   constructor(canvas) {
     this.canvas = canvas; this.ok = false; this.on = false; this.style = STYLES.voxel; this.key = 'voxel'; this.quality = 3; this.chunks = new Map(); this.movObj = new Map(); this.cross = new Map(); this.birds = []; this.route = null; this.sprites = null;
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); this.renderer.setPixelRatio(1);
+      this.gpu = gpuName(this.renderer); this.hiLevel = 0;
       this.scene = new THREE.Scene(); this.persp = new THREE.PerspectiveCamera(58, 1, 0.3, 800); this.ortho = new THREE.OrthographicCamera(-24, 24, 17, -17, -300, 500); this.scene.add(this.persp);
       this.hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 0.8); this.sun = new THREE.DirectionalLight(0xffffff, 0.9); this.scene.add(this.hemi, this.sun, this.sun.target);
       this._sky(); this._post(); this.world = new THREE.Group(); this.scene.add(this.world); this.actors = new THREE.Group(); this.scene.add(this.actors);
@@ -52,9 +67,9 @@ export class World3D {
   _post() {
     this.qScene = new THREE.Scene(); this.qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.qMat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, levels: { value: 0 }, dither: { value: 0 }, blur: { value: 0 }, focus: { value: 0.58 }, bloom: { value: 0 }, vig: { value: 0 }, grain: { value: 0 }, time: { value: 0 }, flash: { value: 0 }, tint: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, grade: { value: 0 }, levels: { value: 0 }, dither: { value: 0 }, blur: { value: 0 }, focus: { value: 0.58 }, bloom: { value: 0 }, vig: { value: 0 }, grain: { value: 0 }, time: { value: 0 }, flash: { value: 0 }, tint: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0);}',
-      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float levels,dither,blur,focus,bloom,vig,grain,time,flash,tint; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float grade,levels,dither,blur,focus,bloom,vig,grain,time,flash,tint; varying vec2 vUv;
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }
 void main(){
   vec2 px=1.0/res; vec3 c=texture2D(tDiffuse,vUv).rgb;
@@ -63,6 +78,7 @@ void main(){
     for(int i=0;i<8;i++){ float a=float(i)*0.7853982; vec2 o=vec2(cos(a),sin(a))*r*px; s+=texture2D(tDiffuse,vUv+o).rgb; s+=texture2D(tDiffuse,vUv+o*0.5).rgb; n+=2.0; }
     c=s/n; }
   if(bloom>0.0){ vec3 b=vec3(0.0); for(int i=0;i<8;i++){ float a=float(i)*0.7853982; vec2 o=vec2(cos(a),sin(a))*7.0*px; b+=max(texture2D(tDiffuse,vUv+o).rgb-0.7,0.0); } c+=b/8.0*bloom*2.4; }
+  if(grade>0.0){ float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,1.0+0.12*grade); c=mix(c,c*c*(3.0-2.0*c),0.16*grade); }
   c*=mix(1.0,smoothstep(0.95,0.3,distance(vUv,vec2(0.5))),vig);
   c=mix(c,vec3(1.0,0.2,0.25),flash*0.35+tint*0.12);
   c+=(ign(gl_FragCoord.xy+time)-0.5)*grain;
@@ -72,7 +88,17 @@ void main(){
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.qMat); q.frustumCulled = false; this.qScene.add(q);
   }
   resize() {
-    const st = this.style, mul = this.quality >= 3 ? 1 : this.quality === 2 ? 1.6 : 2.4, px = Math.max(1, st.px * mul);
+    const st = this.style;
+    if (st.hi) {                // Realistico: pixel veri dello schermo (fino a 1,5× sugli schermi ingranditi), antialias multisample se c'è WebGL2, scala adattiva
+      const q = this.quality, dpr = Math.min(window.devicePixelRatio || 1, q >= 3 ? 1.5 : q === 2 ? 1.25 : 1) * (q === 1 ? 0.8 : 1) * HI_SCALE[this.hiLevel || 0];
+      const w = Math.max(320, Math.round(innerWidth * dpr)), h = Math.max(180, Math.round(innerHeight * dpr)), ms = q >= 2 && this.renderer.capabilities.isWebGL2 && !!THREE.WebGLMultisampleRenderTarget;
+      this.renderer.setSize(w, h, false); if (this.rt) this.rt.dispose();
+      const o = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true };
+      this.rt = ms ? new THREE.WebGLMultisampleRenderTarget(w, h, o) : new THREE.WebGLRenderTarget(w, h, o); if (ms) this.rt.samples = q >= 3 ? 4 : 2;
+      this.qMat.uniforms.res.value.set(w, h); this.persp.aspect = w / h; this.persp.updateProjectionMatrix(); this.canvas.style.imageRendering = 'auto';
+      this.rtInfo = w + '×' + h + (ms ? ' MSAA ' + this.rt.samples + '×' : ' senza MSAA') + ' · scala ' + Math.round(HI_SCALE[this.hiLevel || 0] * 100) + '%'; return;
+    }
+    const mul = this.quality >= 3 ? 1 : this.quality === 2 ? 1.6 : 2.4, px = Math.max(1, st.px * mul);
     const w = Math.max(160, Math.ceil(innerWidth / px)), h = Math.max(90, Math.ceil(innerHeight / px));
     this.renderer.setSize(w, h, false); if (this.rt) this.rt.dispose();
     this.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
@@ -80,7 +106,7 @@ void main(){
     const s = 17; this.ortho.left = -s * w / h; this.ortho.right = s * w / h; this.ortho.top = s; this.ortho.bottom = -s; this.ortho.updateProjectionMatrix();
     this.canvas.style.imageRendering = px > 1 ? 'pixelated' : 'auto';
   }
-  setQuality(q) { this.quality = q; if (this.ok) this.resize(); }
+  setQuality(q) { this.quality = q; if (!this.ok) return; if (this.style.hi) this.setStyle(this.key); else this.resize(); }     // nel Realistico la qualità decide anche ombre e antialias: si rifà tutto
   setRoute(route) { this.route = route; if (!this.ok) return; this.path = new Path(route); this._pathKind = route ? 'route' : 'gen'; this._wsig = null; this._kc.clear(); this.clearWorld(); }
   envOf(d) { return G.envD(d); }
   /** quanto è mosso il terreno (moltiplica l'ampiezza dello stile): media dell'ambiente sui ±60 m, così i passaggi sono dolci (patch «mondo») */
@@ -105,12 +131,67 @@ void main(){
     this.scene.background = new THREE.Color(st.bg || st.bottom); this.scene.fog = st.fog ? new THREE.Fog(st.fog[0], st.fog[1], st.fog[2]) : null;
     this.sky.material.uniforms.top.value.set(st.top); this.sky.material.uniforms.bottom.value.set(st.bottom);
     this.hemi.color.set(st.hemi[0]); this.hemi.groundColor.set(st.hemi[1]); this.hemi.intensity = st.hemi[2]; this.sun.color.set(st.sun[0]); this.sun.intensity = st.sun[1];
-    const u = this.qMat.uniforms; u.levels.value = st.levels; u.dither.value = st.dither; u.blur.value = st.blur; u.focus.value = st.focus || 0.58; u.bloom.value = st.bloom; u.vig.value = st.vig; u.grain.value = st.grain;
+    M.setSmooth(!!st.smooth); this.sky.material.uniforms.sunDir.value.set(...(st.hi ? [SUN.x, SUN.y, SUN.z] : [-0.5, 0.35, -0.6])).normalize();
+    const u = this.qMat.uniforms; u.grade.value = st.grade || 0; u.levels.value = st.levels; u.dither.value = st.dither; u.blur.value = st.blur; u.focus.value = st.focus || 0.58; u.bloom.value = st.bloom; u.vig.value = st.vig; u.grain.value = st.grain;
     this.persp.fov = st.fov; this.persp.far = st.view + 450; this.persp.updateProjectionMatrix();     // +450: le montagne lontane (fino a ~570 m) non vengono tagliate dal piano lontano
     this.matV = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.matM = st.mtn ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }) : this.matV;
     if (st.sprite && !this.sprites) this.sprites = M.makeSprites();
+    this._shadowCfg(); this._alpsOn(!!st.alps); this.hiLevel = 0; this._acc = -3000;
     this.clearWorld(); this.clearActors(); this.camInit = false; this.resize();
+  }
+  /** ombre vere (Realistico, qualità alta o media): mappa 2048 o 1024, bordi morbidi */
+  _shadowCfg() {
+    const sh = !!this.style.shadows && this.quality >= 2, R = this.renderer; R.shadowMap.enabled = sh; R.shadowMap.type = THREE.PCFSoftShadowMap; this.sun.castShadow = sh; this.shadows = sh;
+    if (!sh) return; const S = this.sun.shadow, n = this.quality >= 3 ? 2048 : 1024;
+    if (S.mapSize.x !== n) { S.mapSize.set(n, n); if (S.map) { S.map.dispose(); S.map = null; } }
+    const c = S.camera; c.left = -SH_R; c.right = SH_R; c.top = SH_R; c.bottom = -SH_R; c.near = 1; c.far = 420; c.updateProjectionMatrix(); S.bias = -0.0005; S.normalBias = 0.03; S.radius = 2;
+  }
+  /** mezzi, persone e ciclista: con le ombre vere fanno ombra e il disco scuro finto sparisce */
+  _prep(g) { if (this.shadows) g.traverse(o => { if (o.userData && o.userData.blob) o.visible = false; else if (o.isMesh) o.castShadow = true; }); return g; }
+  /* ---------- Prealpi (Realistico): una catena sempre a nord (+z), che segue la camera come il cielo; più alta e nitida quando si è in Prealpi ---------- */
+  _alpsOn(on) {
+    if (on && !this.alps) { this.alps = this._alpsMesh(); this.scene.add(this.alps); }
+    if (this.alps) { this.alps.visible = on; if (on) this.alps.material.uniforms.uHaze.value.set(this.style.fog ? this.style.fog[0] : this.style.bottom); }
+  }
+  _alpsMesh() {
+    const pos = [], col = [], top = [], shd = [], snow = [], idx = [], c = new THREE.Color();
+    const vn = (x, sd) => { const i = Math.floor(x), f = x - i, a = hsh(i * 7 + sd * 1013 + 50000), b = hsh((i + 1) * 7 + sd * 1013 + 50000), t = f * f * (3 - 2 * f); return a + (b - a) * t; };
+    // tre file di monti: le cime lontane con la neve, le prealpi in mezzo, le colline davanti (a sud non c'è niente: la pianura è aperta)
+    for (const r of [{ R: 485, h: 30, v: 20, col: 0x8a9bbb, snow: 0.62, a: 1.8, s: 1 }, { R: 468, h: 17, v: 11, col: 0x7189a6, snow: 1.15, a: 1.65, s: 2 }, { R: 450, h: 7, v: 5, col: 0x60806f, snow: 9, a: 1.5, s: 3 }]) {
+      const N = 360, H = a => { const e = Math.abs(a) / r.a, tp = e < 0.7 ? 1 : Math.max(0, 1 - (e - 0.7) / 0.3), n = vn(a * 5 + 3, r.s) * 0.55 + vn(a * 17, r.s + 9) * 0.3 + Math.abs(vn(a * 55, r.s + 21) - 0.5) * 0.3; return (r.h * (0.45 + n) + r.v * Math.pow(vn(a * 9, r.s + 4), 2)) * tp - 6 * (1 - tp); };
+      c.setHex(r.col); const b = pos.length / 3;
+      for (let i = 0; i <= N; i++) {
+        const a = -r.a + 2 * r.a * i / N, h = H(a), dh = (H(a + 0.004) - H(a - 0.004)) / (0.008 * r.R), x = -Math.sin(a) * r.R, z = Math.cos(a) * r.R, sh = clamp(0.92 - dh * 2.2, 0.62, 1.12);   // a > 0 = est: i versanti verso est (sole) più chiari
+        for (const y of [-70, h]) { pos.push(x, y, z); col.push(c.r, c.g, c.b); top.push(Math.max(h, 1)); shd.push(sh); snow.push(r.h * r.snow + (vn(a * 30, r.s + 40) - 0.5) * 4); }
+        if (i) { const k = b + i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+      }
+    }
+    const g = new THREE.BufferGeometry(), A = (n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+    A('position', pos, 3); A('aCol', col, 3); A('aTop', top, 1); A('aShade', shd, 1); A('aSnow', snow, 1); g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uHaze: { value: new THREE.Color() }, uClose: { value: 0 } }, side: THREE.DoubleSide,
+      vertexShader: 'attribute vec3 aCol; attribute float aTop,aShade,aSnow; uniform float uClose; varying vec3 vCol; varying float vY,vTop,vShade,vSnow,vX; void main(){ vCol=aCol; vY=position.y; vTop=aTop; vShade=aShade; vSnow=aSnow; vX=position.x*0.07+position.z*0.05; vec3 p=position; if(p.y>0.0) p.y*=1.0+uClose*0.9; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }',
+      fragmentShader: 'uniform vec3 uHaze; uniform float uClose; varying vec3 vCol; varying float vY,vTop,vShade,vSnow,vX; void main(){ float t=clamp(vY/vTop,0.0,1.0); vec3 c=vCol*vShade*(0.9+0.12*t); float s=smoothstep(vSnow-1.2,vSnow+0.8,vY+sin(vX*3.1)*0.9+sin(vX*7.3)*0.5); c=mix(c,vec3(0.95,0.96,1.0)*(0.8+0.2*vShade),s); float hz=mix(0.42,0.2,uClose)*(1.0-0.45*t)+(1.0-smoothstep(-4.0,6.0,vY))*0.55; gl_FragColor=vec4(mix(c,uHaze,clamp(hz,0.0,1.0)),1.0); }' }));
+    m.frustumCulled = false; m.renderOrder = -1; return m;
+  }
+  /** Realistico, a ogni fotogramma: Prealpi attorno alla camera, sole e ombre centrati poco davanti al ciclista (arrotondati ai texel: le ombre non tremolano) */
+  _hiFrame(cam, dt) {
+    if (this.alps) { this.alps.position.set(cam.position.x, cam.position.y - 4, cam.position.z); const e = V.env, t = e === 'mountains' ? 1 : e === 'hills' ? 0.4 : 0, u = this.alps.material.uniforms.uClose; u.value += (t - u.value) * Math.min(1, dt * 0.25); }
+    if (!this.shadows) return;
+    const f = this.path.frame(V.dist + 12, 0), zx = SUN.x, zy = SUN.y, zz = SUN.z, xl = Math.hypot(zz, zx), xx = zz / xl, xz = -zx / xl, yx = zy * xz, yy = zz * xx - zx * xz, yz = -zy * xx;
+    const tx = this.sun.shadow.mapSize.x, k = 2 * SH_R / tx, u = Math.round((f.x * xx + f.z * xz) / k) * k, v = Math.round((f.x * yx + f.y * yy + f.z * yz) / k) * k, w = f.x * zx + f.y * zy + f.z * zz;
+    const px = xx * u + yx * v + zx * w, py = yy * v + zy * w, pz = xz * u + yz * v + zz * w;
+    this.sun.target.position.set(px, py, pz); this.sun.position.set(px + zx * 200, py + zy * 200, pz + zz * 200);
+  }
+  /** risoluzione adattiva del Realistico: dal tempo fra un fotogramma e l'altro (comprende il lavoro della scheda video). Sotto ~48 fps si scende di un gradino;
+   *  si risale solo dopo 8 s buoni e almeno un minuto dopo essere scesi da lì (niente su e giù continui) */
+  _autoScale(now) {
+    const iv = now - (this._fl || now); this._fl = now; if (document.hidden || iv <= 0 || iv > 150) return;
+    this._ema = this._ema ? this._ema * 0.94 + iv * 0.06 : iv; this._acc = (this._acc || 0) + iv; if (this._acc < 2000) return; this._acc = 0;
+    const L = this.hiLevel || 0; this._down = this._down || [];
+    if (this._ema > 21 && L < HI_SCALE.length - 1) { this._down[L] = now; this.hiLevel = L + 1; this._good = 0; this.resize(); }
+    else if (this._ema < 17.8 && L > 0) { this._good = (this._good || 0) + 1; if (this._good >= 4 && now - (this._down[L - 1] || 0) > 60000) { this.hiLevel = L - 1; this._good = 0; this.resize(); } }
+    else this._good = 0;
   }
   /* ---------- mondo a pezzi ---------- */
   clearWorld() { for (const g of this.chunks.values()) this._dispose(g); this.chunks.clear(); if (this.lamps) { for (const l of this.lamps.values()) this.actors.remove(l.g); this.lamps.clear(); } }
@@ -138,26 +219,57 @@ void main(){
     if (Math.abs(lat) < 6) return new THREE.Color(env === 'city' ? 0x6a6a7a : 0x8a8a70);
     return colorMix(base[ch], other[ch], env === env2 ? 0 : 0.5);
   }
+  /** terreno del Realistico: banchina di ghiaia, prato del ciglio, poi campi a appezzamenti (70 m lungo la strada, 38 m di profondità) */
+  _groundReal(d, lat) {
+    const a = Math.abs(lat), env = this.envOf(d);
+    if (a < 5) return new THREE.Color(env === 'city' ? 0xb8b1a4 : 0x9d9785);
+    const pick = e => { if (a < 7 && e !== 'city') return 0x83b154; const P = FIELDS[e] || FIELDS.country, side = lat < 0 ? 1 : 0, w = e === 'country' ? 70 : 45;
+      return P[Math.floor(hsh(Math.floor((d + side * 37) / w) * 131 + Math.floor((a - 7) / 38) * 17 + side * 7919) * P.length) % P.length]; };
+    const e2 = this.envOf(d + 40), c1 = new THREE.Color(pick(env)); return e2 === env ? c1 : c1.lerp(new THREE.Color(pick(e2)), 0.5);
+  }
+  /** strada provinciale (Realistico): asfalto grigio con le tracce delle ruote appena più chiare, righe bianche continue ai bordi, tratteggio bianco in mezzo (4,5 m ogni 12) */
+  _roadReal(R, d0, d1) {
+    const P = this.path, LT = [-ROAD_HALF, -2.9, -1.9, -0.9, 0, 0.9, 1.9, 2.9, ROAD_HALF], tone = l => { const a = Math.abs(l); return a > 0.5 && a < 1.4 || a > 2.4 && a < 3.4 ? 1.05 : 1; }, rows = [], cols = [];
+    for (let d = d0; d <= d1 + 0.01; d += 4) { const k = 0.96 + hsh(Math.floor(d / 4) * 13 + 77) * 0.07, row = [], cr = []; for (const l of LT) { const f = P.frame(d, l); row.push([f.x, f.y + 0.05, f.z]); cr.push(new THREE.Color(0x585b61).multiplyScalar(tone(l) * k)); } rows.push(row); cols.push(cr); }
+    R.strip(rows, cols);
+    const white = new THREE.Color(0xeeeeea);
+    for (const [l0, l1] of [[-3.62, -3.47], [3.47, 3.62]]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, l0), b = P.frame(d, l1); rr.push([[a.x, a.y + 0.09, a.z], [b.x, b.y + 0.09, b.z]]); cc.push([white, white]); } R.strip(rr, cc); }
+    for (let d = Math.ceil(d0 / 12) * 12; d < d1; d += 12) { const rr = [], cc = []; for (const dd of [d, d + 4.5]) { const a = P.frame(dd, -0.07), b = P.frame(dd, 0.07); rr.push([[a.x, a.y + 0.1, a.z], [b.x, b.y + 0.1, b.z]]); cc.push([white, white]); } R.strip(rr, cc); }
+  }
+  /** fossi in pianura (5,7–7,7 m dal centro, interrotti dalle strade laterali) e guardrail in Prealpi (a 5 m: fuori dal marciapiede dei pedoni, 4,2–4,7 m) */
+  _extrasReal(E, d0, d1, roads) {
+    const P = this.path, s0 = this._surf; this._surf = null;                 // i fossi non sono strade: mezzi e pedoni non ci salgono sopra
+    for (const side of [-1, 1]) {
+      let a = null; const flush = b => { if (a == null) return; for (const [l0, l1, col, dy] of [[5.7, 6.3, 0x4f7f37, 0.03], [6.3, 7.1, 0x4f6f72, 0.035], [7.1, 7.7, 0x4a7834, 0.03]]) this._drape(E, a, b, side > 0 ? l0 : -l1, side > 0 ? l1 : -l0, col, dy); a = null; };
+      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'country' && !onSideRoad(roads, d + 2, side * 6.7, 2.5); if (ok && a == null) a = d; if (!ok) flush(d); }
+      flush(d1);
+    }
+    this._surf = s0;
+    for (let d = d0; d < d1 - 1e-6; d += 4) { if (this.envOf(d + 2) !== 'mountains') continue;
+      for (const side of [-1, 1]) { const q = P.frame(d, side * 5.0), m = P.frame(d + 2, side * 5.0); E.box(0.12, 0.78, 0.12, 0x8f969c, q.x, q.y, q.z, q.yaw); E.box(0.08, 0.3, 4.05, 0xc5cacf, m.x, m.y + 0.42, m.z, m.yaw); } }
+  }
   _buildChunk(c) {
     const st = this.style, P = this.path, grp = new THREE.Group(), d0 = c * CH, d1 = d0 + CH, step = terrainStep(st.quant);     // lo stesso passo di groundH
     this._surf = [];                                  // triangoli delle strade laterali di questo pezzo (per surfY)
     // terreno
     const W = st.W, lats = terrainLats(W);          // campioni laterali: gli stessi di groundH, così ciò che sta per terra combacia con la mesh
     const T = new M.Merger(); T.recompute = true; let rows = [], cols = [];
-    for (let d = d0; d <= d1 + 0.01; d += step) { const row = [], col = []; for (const lat of lats) { const f = P.frame(d, lat); row.push([f.x, f.y + terrainH(d, lat, st.amp, st.quant), f.z]); col.push(this._groundColor(d, lat)); } rows.push(row); cols.push(col); }
+    for (let d = d0; d <= d1 + 0.01; d += step) { const row = [], col = []; for (const lat of lats) { const f = P.frame(d, lat); row.push([f.x, f.y + terrainH(d, lat, st.amp, st.quant), f.z]); col.push(st.hi ? this._groundReal(d, lat) : this._groundColor(d, lat)); } rows.push(row); cols.push(col); }
     T.strip(rows, cols);
     // strada, bordi, tratteggio
     const R = new M.Merger(); R.recompute = true;
-    const road = [], rcol = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, -ROAD_HALF), b = P.frame(d, ROAD_HALF); road.push([[a.x, a.y + 0.05, a.z], [b.x, b.y + 0.05, b.z]]); const k = Math.floor(d / 12) % 2 ? 0x5a5a68 : 0x52525f; rcol.push([new THREE.Color(k), new THREE.Color(k)]); }
-    R.strip(road, rcol);
-    for (const [l0, l1] of [[-3.7, -3.4], [3.4, 3.7]]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, l0), b = P.frame(d, l1); rr.push([[a.x, a.y + 0.09, a.z], [b.x, b.y + 0.09, b.z]]); const k = Math.floor(d / 8) % 2 ? 0xf0f0f0 : 0xd93a3a; cc.push([new THREE.Color(k), new THREE.Color(k)]); } R.strip(rr, cc); }
-    for (let d = Math.ceil(d0 / 12) * 12; d < d1; d += 12) { const rr = [], cc = []; for (const dd of [d, d + 4]) { const a = P.frame(dd, -0.12), b = P.frame(dd, 0.12); rr.push([[a.x, a.y + 0.1, a.z], [b.x, b.y + 0.1, b.z]]); cc.push([new THREE.Color(0xf1e9b0), new THREE.Color(0xf1e9b0)]); } R.strip(rr, cc); }
+    if (st.hi) this._roadReal(R, d0, d1); else {
+      const road = [], rcol = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, -ROAD_HALF), b = P.frame(d, ROAD_HALF); road.push([[a.x, a.y + 0.05, a.z], [b.x, b.y + 0.05, b.z]]); const k = Math.floor(d / 12) % 2 ? 0x5a5a68 : 0x52525f; rcol.push([new THREE.Color(k), new THREE.Color(k)]); }
+      R.strip(road, rcol);
+      for (const [l0, l1] of [[-3.7, -3.4], [3.4, 3.7]]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, l0), b = P.frame(d, l1); rr.push([[a.x, a.y + 0.09, a.z], [b.x, b.y + 0.09, b.z]]); const k = Math.floor(d / 8) % 2 ? 0xf0f0f0 : 0xd93a3a; cc.push([new THREE.Color(k), new THREE.Color(k)]); } R.strip(rr, cc); }
+      for (let d = Math.ceil(d0 / 12) * 12; d < d1; d += 12) { const rr = [], cc = []; for (const dd of [d, d + 4]) { const a = P.frame(dd, -0.12), b = P.frame(dd, 0.12); rr.push([[a.x, a.y + 0.1, a.z], [b.x, b.y + 0.1, b.z]]); cc.push([new THREE.Color(0xf1e9b0), new THREE.Color(0xf1e9b0)]); } R.strip(rr, cc); }
+    }
     // incroci con strisce pedonali
     const D = new M.Merger();
     for (const dc of chunkCrossings(c, G.XING)) {
       if (this.envOf(dc) === 'mountains') continue;
       const Lx = Math.min(XROAD.reach, W);           // la strada laterale: ±45 m (in iso fino al bordo del diorama), 8 m lungo la strada, posata sul terreno anche dove scende sotto la strada
-      this._drape(R, dc - XROAD.half, dc + XROAD.half, -Lx, Lx, 0x555566);
+      this._drape(R, dc - XROAD.half, dc + XROAD.half, -Lx, Lx, st.hi ? 0x5a5d62 : 0x555566);
       const jn = G.junctions[(((Math.round((dc - 360) / G.XING)) % G.junctions.length) + G.junctions.length) % G.junctions.length], sl = P.frame(dc - 8, 2.0), q = P.frame(dc - 9, ROAD_HALF + 1.4);
       D.box(3.4, 0.05, 0.5, 0xf4f4f4, sl.x, sl.y + 0.1, sl.z, sl.yaw);          // linea di stop sulla corsia di chi pedala
       D.box(0.12, 5.0, 0.12, 0x555555, q.x, q.y, q.z);                          // palo
@@ -173,10 +285,15 @@ void main(){
     // ostacoli
     for (const h of chunkHazards(c, G.hazards, G.TRACK)) { if (!V.hazards) break; if (G.hiddenAt(h.d)) continue; const f = P.frame(h.d, h.lane * ROAD_HALF); M.addHazard(D, h, { x: f.x, y: f.y + 0.05, z: f.z, yaw: f.yaw }); if (h.type === 'works') { const q = P.frame(h.d - 40, ROAD_HALF + 2); D.box(0.1, 2.2, 0.1, 0x666666, q.x, q.y, q.z); D.box(1.1, 0.8, 0.1, 0xffd24a, q.x, q.y + 2.2, q.z, q.yaw); } }
     // scenario
-    const items = chunkDecor(c, { envOf: d => this.envOf(d), path: P, amp: st.amp, quant: st.quant, lim: st.lim, W, roads: this._sideRoads(d0 - 10, d1 + 10) });
+    const roads = this._sideRoads(d0 - 10, d1 + 10), dOpt = { envOf: d => this.envOf(d), path: P, amp: st.amp, quant: st.quant, lim: st.lim, W, roads };
+    let items;
+    if (st.hi) {           // Realistico: la cascina è lunga (±6,6 m); in pianura lo scenario comincia dopo il fosso; più un giro di filari e cascine lontane
+      const R2 = { ...DECOR_R, house: 7.0 }; items = chunkDecor(c, { ...dOpt, R: R2, inner: e => e === 'country' ? 8.2 : DECOR_IN });
+      items.push(...chunkDecor(c, { ...dOpt, R: R2, lim: 100, density: 13, salt: 3, inner: () => 44, pick: FAR_PICK }));      // entro 110 m: più in là, nelle curve strette, il terreno si ripiega su se stesso
+    } else items = chunkDecor(c, dOpt);
     if (st.sprite) {
       for (const it of items) { const s = this._decorSprite(it); if (s) grp.add(s); }
-    } else for (const it of items) { const fn = M.DECOR[it.type]; if (fn) fn(D, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat)); }
+    } else for (const it of items) { const fn = (st.hi && M.DECOR_REAL[it.type]) || M.DECOR[it.type]; if (fn) fn(D, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat), it.env); }
     if (st.mountains) {                                    // montagne lontane, che sfumano nella nebbia (in PS1 sagome senza nebbia: vedi STYLES.ps1.mtn)
       const MM = new M.Merger(), mc = st.mtn || [0x6f9a8a, 0x8a93b0, 0xf4f8ff];
       for (let j = 0; j < 2; j++) { const seed = c * 53 + j; if (hsh(seed) < 0.55) { const side = hsh(seed + 1) < 0.5 ? -1 : 1, lat = side * (230 + hsh(seed + 2) * 140), d = d0 + hsh(seed + 3) * CH, f = P.frame(d, lat), hgt = 70 + hsh(seed + 4) * 110, w = 110 + hsh(seed + 5) * 90, hi = this.envOf(d) === 'mountains';
@@ -184,11 +301,14 @@ void main(){
       grp.add(MM.mesh(this.matM || this.matV));
     }
     if (st.skirt) { const S2 = new M.Merger(); for (const side of [-1, 1]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 6) { const f = P.frame(d, side * W), y = f.y + terrainH(d, side * W, st.amp, st.quant); rr.push([[f.x, y, f.z], [f.x, y - 7, f.z]]); cc.push([new THREE.Color(0x73a047), new THREE.Color(Math.floor(d / 6) % 2 ? 0x8a5a3a : 0x7a4e32)]); } S2.strip(rr, cc); } grp.add(S2.mesh(this.matV)); }
-    grp.add(T.mesh(this.matV), R.mesh(this.matV), D.mesh(this.matV)); grp.userData.surf = this._surf; this._surf = null; this.world.add(grp); return grp;
+    if (st.hi) { const E = new M.Merger(); this._extrasReal(E, d0, d1, roads); if (E.p.length) { const em = E.mesh(this.matV); em.receiveShadow = !!this.shadows; grp.add(em); } }
+    const tm = T.mesh(this.matV), rm = R.mesh(this.matV), dm = D.mesh(this.matV);                   // terreno, strada e scenario restano gli ultimi tre (i test li leggono lì)
+    if (this.shadows) { tm.receiveShadow = rm.receiveShadow = true; dm.castShadow = true; }
+    grp.add(tm, rm, dm); grp.userData.surf = this._surf; this._surf = null; this.world.add(grp); return grp;
   }
   /** rotonda (piazza di asfalto, isola con albero, bracci laterali, cartello) o immissione (corsia di accelerazione, riga tratteggiata, strada laterale) */
   _buildFeature(D, R, f, dc, clear = false) {
-    const P = this.path, st = this.style, W = st.W, asph = 0x555566;
+    const P = this.path, st = this.style, W = st.W, asph = st.hi ? 0x5a5d62 : 0x555566;
     if (f.type === 'round') {
       // piazza rotonda: un disco a cerchi concentrici posato su strada e terreno (segue la pendenza: prima era un piano piatto alla quota del centro)
       const rings = [0, 1.9, 4, 6, 7.2, 8.5, ROUND.r], n = 28;
@@ -270,7 +390,7 @@ void main(){
   /** persone (patch «movimento», scelta di Elia «strisce + persone ferme»): chi attraversa sulle strisce e chi sta fermo sul bordo (fermata, bar, chiacchiere, cane) */
   _personObj(key, sh, dog) {
     this.people = this.people || new Map(); let g = this.people.get(key); if (g) return g;
-    g = this.style.sprite ? M.sprite(this.sprites.ped(sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(sh), dog); g.visible = false; this.actors.add(g); this.people.set(key, g); return g;
+    g = this.style.sprite ? M.sprite(this.sprites.ped(sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(sh), dog); g.visible = false; this._prep(g); this.actors.add(g); this.people.set(key, g); return g;
   }
   _updatePeople() {
     const T = G.TRACK, dist = V.dist, st = this.style, seen = new Set();
@@ -300,7 +420,7 @@ void main(){
     else if (m.type === 'bike') { const bk = G.BIKES[m.k % G.BIKES.length]; g = st.sprite ? M.sprite(S.bikeNpc(m.sh, bk.frame), 1.2, 2.4) : M.bikerMesh({ shirt: new THREE.Color(m.sh), jersey2: 0xffffff, shorts: 0x1a1a28, helmet: 0xf4f1ff, skin: 0xf0b890, frame: bk.frame, accent: bk.accent, deep: bk.deep, scale: 1 }); }
     else if (m.type === 'tractor') g = st.sprite ? M.sprite(S.tractor, 3.4, 2.4) : M.tractorMesh();
     else g = st.sprite ? M.sprite(S.ped(m.sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(m.sh), m.dog);
-    g.visible = false; this.actors.add(g); o = { g, honk: null }; this.movObj.set(m, o); return o;
+    g.visible = false; this._prep(g); this.actors.add(g); o = { g, honk: null }; this.movObj.set(m, o); return o;
   }
   _updateMovers() {
     const T = G.TRACK, dist = V.dist, st = this.style;
@@ -332,7 +452,7 @@ void main(){
     for (const c of G.autos) {
       let o = this.cross.get(c); const T3 = G.TRACK, rel = (((c.z - dist + T3 / 2) % T3) + T3) % T3 - T3 / 2;
       if (!V.traffic || !c.vis || rel < -30 || rel > 200 || G.hiddenAt(c.z) || this.envOf(dist + rel) === 'mountains' || Math.abs(c.m) > st.W - 2) { if (o) o.visible = false; continue; }      // in iso: oltre il bordo del diorama non si vede
-      if (!o) { o = st.sprite ? M.sprite(this.sprites.car(c.col, false), 4.4, 2.6) : M.carMesh(new THREE.Color(c.col), false); if (st.sprite) o.userData = { view: 'rear', tex: { rear: o.material.map } }; this.actors.add(o); this.cross.set(c, o); }
+      if (!o) { o = st.sprite ? M.sprite(this.sprites.car(c.col, false), 4.4, 2.6) : M.carMesh(new THREE.Color(c.col), false); if (st.sprite) o.userData = { view: 'rear', tex: { rear: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(c, o); }
       const f = this.path.frame(dist + rel, c.m); o.visible = true; o.position.set(f.x, this._autoY(c, dist + rel, f), f.z);
       if (!st.sprite) o.rotation.y = f.yaw + c.h; else { const ch = Math.cos(c.h); this._carView(o, c.col, ch > 0.55 ? 'rear' : ch < -0.55 ? 'front' : Math.sin(c.h) < 0 ? 'R' : 'L'); }
     }
@@ -343,7 +463,7 @@ void main(){
       const u = G.crosserU(x), lat = u * ROAD_HALF * 1.2;
       if (Math.abs(lat) > st.W - 2) { if (o) o.visible = false; continue; }                       // in iso: oltre il bordo del diorama non si vede
       const cs = typeof x.col === 'string' ? x.col : '#' + (x.col >>> 0).toString(16).padStart(6, '0');
-      if (!o) { const v = x.vx > 0 ? 'R' : 'L'; o = st.sprite ? M.sprite(this.sprites.carSide(cs, v === 'R'), 4.8, 2.2) : M.carMesh(new THREE.Color(cs), false); if (st.sprite) o.userData = { view: v, tex: { [v]: o.material.map } }; this.actors.add(o); this.cross.set(x, o); }
+      if (!o) { const v = x.vx > 0 ? 'R' : 'L'; o = st.sprite ? M.sprite(this.sprites.carSide(cs, v === 'R'), 4.8, 2.2) : M.carMesh(new THREE.Color(cs), false); if (st.sprite) o.userData = { view: v, tex: { [v]: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(x, o); }
       o.visible = true; const f = this.path.frame(dist + rel, lat); o.position.set(f.x, this._sideCarY(dist + rel, lat, f), f.z);      // sulla strada laterale disegnata, che segue il terreno
       if (!st.sprite) o.rotation.y = f.yaw + (x.vx > 0 ? -Math.PI / 2 : Math.PI / 2); else this._carView(o, cs, x.vx > 0 ? 'R' : 'L');
     }
@@ -375,7 +495,7 @@ void main(){
     } else {
       const bc = document.createElement('canvas'); bc.width = 12; bc.height = 19; G.drawKitBack(bc, K); const t = new THREE.CanvasTexture(bc); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
       const g = M.bikerMesh({ shirt: new THREE.Color(K.jersey), jersey2: new THREE.Color(K.jersey2), shorts: new THREE.Color(K.shorts), helmet: new THREE.Color(K.helmet), skin: new THREE.Color(K.skin), frame: new THREE.Color(bk.frame), accent: new THREE.Color(bk.accent), deep: bk.deep, scale: 1.3, backTex: t });
-      this.rider = { g, sprite: false };
+      this.rider = { g: this._prep(g), sprite: false };
     }
     this.actors.add(this.rider.g); this.sig = this._riderSig(); this.bubble = null; this.bubbleText = ''; if (this.fp) { this.persp.remove(this.fp); this.fp = null; }
   }
@@ -438,7 +558,7 @@ void main(){
   }
   /* ---------- un fotogramma ---------- */
   draw() {
-    if (!this.ok) return; const dt = clamp(V.time - (this._lt ?? V.time), 0, 0.2); this._lt = V.time; this.tick++;
+    if (!this.ok) return; const dt = clamp(V.time - (this._lt ?? V.time), 0, 0.2); this._lt = V.time; this.tick++; if (this.style.hi) this._autoScale(performance.now());
     G.trafficTick(); this._syncWorld(); V.env = this.envOf(V.dist);
     this._ensureChunks();
     if (!this.rider || this.sig !== this._riderSig() && (this.tick % 10 === 0)) this._buildRider();
@@ -474,7 +594,7 @@ void main(){
       }
     }
     if (shake) cam.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
-    this.sky.position.copy(cam.position); this.sun.position.set(cam.position.x - 60, cam.position.y + 90, cam.position.z + 40);
+    this.sky.position.copy(cam.position); this.sun.position.set(cam.position.x - 60, cam.position.y + 90, cam.position.z + 40); if (st.hi) this._hiFrame(cam, dt);
     this.qMat.uniforms.flash.value = V.hitT > 0 ? Math.min(1, V.hitT * 2) : 0; this.qMat.uniforms.tint.value = V.reduced ? 1 : 0; this.qMat.uniforms.time.value = (V.time * 30) % 100;
     this.renderer.setRenderTarget(this.rt); this.renderer.render(this.scene, cam);
     this.renderer.setRenderTarget(null); this.qMat.uniforms.tDiffuse.value = this.rt.texture; this.renderer.render(this.qScene, this.qCam);

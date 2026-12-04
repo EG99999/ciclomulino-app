@@ -16,6 +16,7 @@ class Color {
   setHex(h) { this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
   getHex() { return (Math.round(this.r * 255) << 16) + (Math.round(this.g * 255) << 8) + Math.round(this.b * 255); }
   lerp(c, t) { this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+  multiplyScalar(k) { this.r *= k; this.g *= k; this.b *= k; return this; }
 }
 class Obj3 { constructor() { this.children = []; this.userData = {}; this.position = { set(x, y, z) { Object.assign(this, { x, y, z }); } }; this.scale = { set() {} }; this.center = { set() {} }; } add(...o) { this.children.push(...o); } remove() {} traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); } }
 class Mesh extends Obj3 { constructor(g, m) { super(); this.geometry = g; this.material = m; } }
@@ -72,7 +73,7 @@ function check(t, key, rs, lim) {
 }
 test('auto degli incroci: sempre sulla strada laterale, che segue il terreno anche dove scende (in ogni stile)', t => {
   const zs = [...new Set(G.crossers.map(x => x.zc))];                         // le corsie vere delle auto (una per senso)
-  for (const key of ['voxel', 'ps1', 'iso', 'hd2d']) {
+  for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real']) {
     const w = world(key), W = STYLES[key].W, rs = [];
     for (const d of zs) for (let lat = -43.3; lat <= 43.3; lat += 0.7) if (Math.abs(lat) <= W - 2) rs.push(measure(w, d, lat, f => w._sideCarY(d, lat, f), true));   // in iso oltre il bordo l'auto non si disegna
     assert.ok(rs.length > 500, key + ': punti ' + rs.length);
@@ -91,7 +92,7 @@ function autoSamples(seconds = 260) {
 test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (piazza, curva della strada laterale, corsia di accelerazione, strada)", t => {
   const S = autoSamples();
   assert.ok(S.some(s => s.st === 'in') && S.some(s => s.kind === 'ring') && S.some(s => s.st === 'ramp'), 'campioni di tutti i tipi');
-  for (const key of ['voxel', 'ps1', 'hd2d']) {
+  for (const key of ['voxel', 'ps1', 'hd2d', 'real']) {
     const w = world(key), rs = S.map(s => { const c = { kind: s.kind, m: s.m }; return measure(w, s.z, s.m, f => w._autoY(c, s.z, f), s.kind === 'ring' || Math.abs(s.m) > ROAD_HALF, s.kind + '/' + s.st); });
     check(t, key, rs, { car: 0.06, follow: 0.1, buried: 0.02, air: 0.25 });        // 0,06: sulla strada la riga di mezzeria è 5 cm più alta dell'asfalto
   }
@@ -99,23 +100,25 @@ test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (
 
 /* ---------- scenario ---------- */
 const captured = [];
-for (const k of Object.keys(M.DECOR)) { const fn = M.DECOR[k]; M.DECOR[k] = (m, x, y, z, yaw, kk, side) => { captured.push({ type: k, x, y, z, yaw, k: kk, side }); return fn(m, x, y, z, yaw, kk, side); }; }
+for (const D of [M.DECOR, M.DECOR_REAL]) for (const k of Object.keys(D)) { const fn = D[k]; D[k] = (m, x, y, z, yaw, kk, side, env) => { captured.push({ type: k, x, y, z, yaw, k: kk, side }); return fn(m, x, y, z, yaw, kk, side, env); }; }      // anche i modelli del Realistico
 test('scenario: posato sul terreno come lo disegna la mesh (niente alberi sospesi o sepolti)', () => {
-  for (const key of ['voxel', 'ps1', 'iso']) {
+  for (const key of ['voxel', 'ps1', 'iso', 'real']) {
     const w = world(key); let worst = 0, n = 0;
     for (let c = 0; c < 30; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
     assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
   }
 });
 test('scenario: niente alberi, case o animali sulle strade laterali, sulle rotonde e sulle corsie di immissione (dove passano le auto)', () => {
-  const S = autoSamples(), w = world('ps1'), P = w.path, segs = [];
+  const S = autoSamples(); for (const key of ['ps1', 'real']) {          // Realistico: la cascina è più lunga (ingombro 7 m)
+  const w = world(key), P = w.path, segs = [], RR = key === 'real' ? { ...DECOR_R, house: 7.0 } : DECOR_R;
   for (const x of G.crossers) segs.push([P.frame(x.zc, -43.4), P.frame(x.zc, 43.4)]);                          // auto degli incroci: da un lato all'altro
   const byCar = new Map(); for (const s of S) { const a = byCar.get(s.c) || []; a.push(P.frame(s.z, s.m)); byCar.set(s.c, a); }
   for (const pts of byCar.values()) for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) < 4) segs.push([pts[i - 1], pts[i]]);
   const segD = (p, [a, b]) => { const vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz || 1, t = Math.min(1, Math.max(0, ((p.x - a.x) * vx + (p.z - a.z) * vz) / L2)); return Math.hypot(p.x - a.x - vx * t, p.z - a.z - vz * t); };
   let bad = [], n = 0;
-  for (let c = 0; c < 30; c++) { captured.length = 0; w.chunk(c); for (const it of captured) { n++; const r = DECOR_R[it.type] || 2; for (const sg of segs) if (segD(it, sg) < r + 1.05) { bad.push(it.type + ' a x ' + it.x.toFixed(0) + ' z ' + it.z.toFixed(0)); break; } } }
-  assert.ok(n > 300, 'elementi ' + n); assert.deepEqual(bad, [], 'oggetti dove passano le auto');
+  for (let c = 0; c < 30; c++) { captured.length = 0; w.chunk(c); for (const it of captured) { n++; const r = RR[it.type] || 2; for (const sg of segs) if (segD(it, sg) < r + 1.05) { bad.push(it.type + ' a x ' + it.x.toFixed(0) + ' z ' + it.z.toFixed(0)); break; } } }
+  assert.ok(n > 300, key + ': elementi ' + n); assert.deepEqual(bad, [], key + ': oggetti dove passano le auto');
+  }
 });
 
 /* ---------- pedoni ---------- */

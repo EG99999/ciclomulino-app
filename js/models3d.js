@@ -24,6 +24,25 @@ export class Merger {
     const a = T(-hw, 0, -hd), b = T(hw, 0, -hd), c2 = T(hw, 0, hd), e = T(-hw, 0, hd), t = T(0, h, 0), sh = k => new THREE.Color(col.r * k, col.g * k, col.b * k);
     this.tri(a, t, b, sh(.85)); this.tri(b, t, c2, sh(.95)); this.tri(c2, t, e, sh(1.05)); this.tri(e, t, a, sh(.78));
   }
+  /** forma morbida (stile Realistico) da un modello di TPL: scalata (sx, sy, sz), ruotata di ry come box; o.jit = bozzi casuali (chiome), o.seed, o.ao = più scura in basso */
+  geo(name, sx, sy, sz, color, x, y, z, ry = 0, o = {}) {
+    const t = tpl(name), col = new THREE.Color(color), cs = Math.cos(ry), sn = Math.sin(ry), jit = o.jit || 0, seed = o.seed || 0, ao = o.ao || 0, base = this.p.length / 3;
+    for (let i = 0; i < t.p.length; i += 3) {
+      const v = t.v[i / 3], f = jit ? 1 + (hsh(seed * 131 + v) - 0.5) * 2 * jit : 1, lx = t.p[i] * sx * f, ly = t.p[i + 1] * sy * f, lz = t.p[i + 2] * sz * f;
+      let nx = t.n[i] / sx, ny = t.n[i + 1] / sy, nz = t.n[i + 2] / sz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      const k = 1 - ao * (1 - t.h[i / 3]);
+      this.p.push(x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs); this.n.push(nx * cs + nz * sn, ny, -nx * sn + nz * cs); this.c.push(col.r * k, col.g * k, col.b * k);
+    }
+    for (let i = 0; i < t.p.length / 3; i++) this.i.push(base + i);
+  }
+  /** tetto a due falde (coppi): pianta w (di lato) × d (lungo il colmo, asse z locale), colmo alto h; i due timpani del colore del muro */
+  roof(w, h, d, color, wall, x, y, z, ry = 0) {
+    const cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2, T = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs];
+    const a = T(-hw, 0, -hd), b = T(hw, 0, -hd), c2 = T(hw, 0, hd), e = T(-hw, 0, hd), r0 = T(0, h, -hd), r1 = T(0, h, hd), R = new THREE.Color(color), W = new THREE.Color(wall);
+    this.tri(a, e, r1, R); this.tri(a, r1, r0, R); this.tri(b, r0, r1, R); this.tri(b, r1, c2, R);
+    const wi = T(-hw + 0.35, 0, -hd + 0.35), wb = T(hw - 0.35, 0, -hd + 0.35), wr = T(0, h - 0.3, -hd + 0.35), wi2 = T(-hw + 0.35, 0, hd - 0.35), wb2 = T(hw - 0.35, 0, hd - 0.35), wr2 = T(0, h - 0.3, hd - 0.35);
+    this.tri(wi, wr, wb, W); this.tri(wb2, wr2, wi2, W);
+  }
   /** striscia di terreno/strada: per ogni riga una lista di punti [x,y,z] e un colore per punto */
   strip(rows, colors) {
     const o = this.p.length / 3, w = rows[0].length;
@@ -36,6 +55,35 @@ export class Merger {
     if (this.recompute) g.computeVertexNormals();
     return new THREE.Mesh(g, material);
   }
+}
+
+/* ---------- modelli delle forme morbide: triangoli sciolti {p, n, v = indice del vertice (per i bozzi), h = altezza 0..1 (per l'ombra in basso)} ----------
+   Calcolati a mano (niente geometrie di Three.js): così il mondo si costruisce anche nei test in Node. */
+const TPL = {};
+function tpl(name) {
+  if (TPL[name]) return TPL[name];
+  const p = [], n = [], v = [], h = [], put = (q, nq, id, hh) => { p.push(...q); n.push(...nq); v.push(id); h.push(hh); };
+  if (name === 'sph') {                                   // sfera bassa (raggio 1, centro nell'origine): 6 anelli × 10 spicchi
+    const NL = 6, NM = 10, P = (i, j) => { const t = i / NL * Math.PI, f = j / NM * 2 * Math.PI; return [Math.sin(t) * Math.cos(f), Math.cos(t), Math.sin(t) * Math.sin(f)]; }, id = (i, j) => i === 0 ? 0 : i === NL ? 1 : 2 + i * NM + (j % NM);
+    for (let i = 0; i < NL; i++) for (let j = 0; j < NM; j++) {
+      const A = [i, j], B = [i + 1, j], C = [i + 1, j + 1], D = [i, j + 1], q = ([a, b]) => { const x = P(a, b); put(x, x, id(a, b), (x[1] + 1) / 2); };
+      if (i > 0) { q(A); q(D); q(C); } if (i < NL - 1) { q(A); q(C); q(B); }
+    }
+  } else if (name === 'cyl' || name === 'cone' || name === 'cylx') {   // cilindro / cono (raggio 1, da y = 0 a 1), 10 lati; cylx: cilindro coricato lungo x, centrato
+    const NS = 10, cone = name === 'cone', k = cone ? Math.SQRT1_2 : 1;
+    for (let j = 0; j < NS; j++) {
+      const j1 = (j + 1) % NS, a0 = j / NS * 2 * Math.PI, a1 = (j + 1) / NS * 2 * Math.PI, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const b0 = [c0, 0, s0], b1 = [c1, 0, s1], n0 = [c0 * k, cone ? k : 0, s0 * k], n1 = [c1 * k, cone ? k : 0, s1 * k];
+      if (cone) { put(b0, n0, 2 + j, 0); put([0, 1, 0], [(c0 + c1) / 2 * k, k, (s0 + s1) / 2 * k], 1, 1); put(b1, n1, 2 + j1, 0); continue; }   // il cono si chiude in punta
+      const t0 = [c0, 1, s0], t1 = [c1, 1, s1];
+      put(b0, n0, 2 + j, 0); put(t1, n1, 20 + j1, 1); put(b1, n1, 2 + j1, 0);
+      put(b0, n0, 2 + j, 0); put(t0, n0, 20 + j, 1); put(t1, n1, 20 + j1, 1);
+      put([0, 1, 0], [0, 1, 0], 1, 1); put(t1, [0, 1, 0], 20 + j1, 1); put(t0, [0, 1, 0], 20 + j, 1);              // tappo in cima
+      if (name === 'cylx') { put([0, 0, 0], [0, -1, 0], 0, 0); put(b0, [0, -1, 0], 2 + j, 0); put(b1, [0, -1, 0], 2 + j1, 0); }   // la balla coricata si vede da tutti e due i lati
+    }
+    if (name === 'cylx') for (let i = 0; i < p.length; i += 3) { const [x, y, z] = [p[i], p[i + 1], p[i + 2]], [nx, ny, nz] = [n[i], n[i + 1], n[i + 2]]; p[i] = y - 0.5; p[i + 1] = x; p[i + 2] = z; n[i] = ny; n[i + 1] = nx; n[i + 2] = nz; h[i / 3] = (x + 1) / 2; }
+  }
+  return (TPL[name] = { p, n, v, h });
 }
 
 /* ---------- elementi di scenario a blocchi ---------- */
@@ -60,6 +108,51 @@ export const DECOR = {
   lamp: (m, x, y, z, yaw = 0, k = 0, side = 1) => { const s = -side, cs = Math.cos(yaw), sn = Math.sin(yaw); m.box(0.2, 5, 0.2, 0x555555, x, y, z); m.box(1.2, 0.2, 0.2, 0x555555, x - s * 0.5 * cs, y + 5, z + s * 0.5 * sn, yaw); m.box(0.5, 0.3, 0.5, 0xffe9a0, x - s * 1.0 * cs, y + 4.85, z + s * 1.0 * sn, yaw); },
   banner: (m, x, y, z, yaw, k) => { m.box(0.15, 5.5, 0.15, 0x555555, x, y, z); m.box(1.4, 2.2, 0.1, [0xff5a5f, 0x4bc4ff, 0xffcc33][k % 3], x, y + 2.8, z, yaw); }
 };
+/* ---------- stile Realistico: la Bassa bresciana (patch «mondo», scelte di Elia: cascine con i coppi, filari di pioppi, rotoballe, frisone) ----------
+   Stessi tipi e stessi ingombri (DECOR_R) dello scenario a blocchi; side = +1 a destra della strada, −1 a sinistra. Quello che manca qui si disegna come prima. */
+const fwd = yaw => [Math.sin(yaw), Math.cos(yaw)], right = yaw => [-Math.cos(yaw), Math.sin(yaw)];
+const realTree = (m, x, y, z, k, s = 1) => {
+  m.geo('cyl', 0.3 * s, 2.8 * s, 0.3 * s, 0x6a5b48, x, y, z);
+  m.geo('sph', 2.7 * s, 2.3 * s, 2.7 * s, 0x4a8433, x, y + 4.5 * s, z, 0, { jit: 0.16, seed: k, ao: 0.5 });
+  m.geo('sph', 1.8 * s, 1.5 * s, 1.8 * s, 0x5c9a3a, x + 0.7 * s, y + 5.8 * s, z - 0.4 * s, 0, { jit: 0.14, seed: k + 1, ao: 0.35 });
+};
+const poplar = (m, x, y, z, k, hh) => { m.geo('cyl', 0.2, 3.2, 0.2, 0x7a705e, x, y, z); m.geo('sph', 1.35, hh * 0.47, 1.35, 0x6b8f40, x, y + 2.4 + hh * 0.47, z, 0, { jit: 0.1, seed: k, ao: 0.4 }); };
+export const DECOR_REAL = {
+  // metà delle volte un platano/gelso tondo, metà un filare di pioppi che parte dalla strada e va verso i campi (lungo un fosso, come nella Bassa)
+  tree: (m, x, y, z, yaw, k, side = 1, env = 'country') => {
+    if (env !== 'country' || hsh(k + 3) < 0.5) { realTree(m, x, y, z, k, 0.85 + hsh(k) * 0.45); return; }      // i filari solo in pianura: sul terreno mosso i pioppi lontani galleggerebbero
+    const [rx, rz] = right(yaw), n = 3 + Math.floor(hsh(k + 5) * 3);
+    for (let i = 0; i < n; i++) { const o = i * 4.2 * side; poplar(m, x + rx * o, y, z + rz * o, k + i, 10 + hsh(k + i * 7) * 5); }
+  },
+  // cascina: casa padronale a due piani (intonaco giallo paglia, persiane verdi) e fienile di mattoni col portico, tetti di coppi
+  house: (m, x, y, z, yaw, k, side = 1) => {
+    const [fx, fz] = fwd(yaw), [rx, rz] = right(yaw), ox = rx * side, oz = rz * side;                             // a = lungo la strada, b = verso i campi (b < 0: verso la strada)
+    const P = (a, b) => [x + fx * a + ox * b, z + fz * a + oz * b], bx = (w, h, d, col, a, b, yy) => { const [px, pz] = P(a, b); m.box(w, h, d, col, px, y + yy, pz, yaw); };
+    const wall = [0xe9d3a2, 0xe2c08a, 0xeee0c2, 0xdcb487][Math.floor(hsh(k + 1) * 4)], roofC = [0xb5583c, 0xa94f36, 0xbf6646][Math.floor(hsh(k + 2) * 3)], brick = 0xa35a3e;
+    bx(6, 6.2, 6.4, wall, -2.6, 0, 0); { const [px, pz] = P(-2.6, 0); m.roof(6.8, 2.1, 7.2, roofC, wall, px, y + 6.2, pz, yaw); }   // casa
+    bx(0.5, 1.4, 0.5, wall, -1.2, 1.2, 6.6);                                                                       // comignolo
+    for (const a of [-4.4, -2.6, -0.8]) for (const yy of [1.0, 3.7]) {
+      if (a === -2.6 && yy === 1.0) { bx(0.14, 2.2, 1.1, 0x5a3e2a, a, -3.04, 0); continue; }                      // porta
+      bx(0.12, 1.2, 0.8, 0x34302c, a, -3.03, yy); bx(0.14, 1.2, 0.26, 0x4d7a4a, a - 0.56, -3.05, yy); bx(0.14, 1.2, 0.26, 0x4d7a4a, a + 0.56, -3.05, yy);   // finestre con le persiane verdi
+    }
+    bx(6.2, 6.6, 5.6, brick, 3.4, 0, 0); { const [px, pz] = P(3.4, 0); m.roof(7.0, 1.6, 6.4, roofC, brick, px, y + 6.6, pz, yaw); }   // fienile
+    for (const a of [2.05, 4.75]) { bx(0.16, 4.6, 2.0, 0x3a2a20, a, -3.12, 0.6); bx(0.2, 1.7, 2.0, 0xd3b35c, a, -3.14, 0.6); }   // portico col fieno
+  },
+  cow: (m, x, y, z, yaw, k) => {      // frisona
+    const a = yaw + k, [fx, fz] = fwd(a), [rx, rz] = right(a);
+    m.geo('sph', 0.62, 0.62, 1.25, 0xf4f2ec, x, y + 1.05, z, a, { ao: 0.3 }); m.geo('sph', 0.5, 0.45, 0.55, 0x22222a, x - fx * 0.35 + rx * 0.2, y + 1.25, z - fz * 0.35 + rz * 0.2, a);
+    m.geo('sph', 0.3, 0.32, 0.45, 0x22222a, x + fx * 1.35, y + 1.25, z + fz * 1.35, a); m.geo('sph', 0.2, 0.16, 0.2, 0xe8b0a8, x + fx * 1.72, y + 1.12, z + fz * 1.72, a);
+    for (const [u, w] of [[-0.8, -0.3], [-0.8, 0.3], [0.8, -0.3], [0.8, 0.3]]) m.geo('cyl', 0.1, 0.75, 0.1, 0xf4f2ec, x + fx * u + rx * w, y, z + fz * u + rz * w);
+  },
+  sheep: (m, x, y, z, yaw, k) => { const a = yaw + k * 0.7, [fx, fz] = fwd(a); m.geo('sph', 0.5, 0.45, 0.75, 0xeee8da, x, y + 0.7, z, a, { jit: 0.1, seed: k }); m.geo('sph', 0.2, 0.22, 0.28, 0x3a3a44, x + fx * 0.8, y + 0.85, z + fz * 0.8, a); for (const u of [-0.4, 0.4]) for (const w of [-0.2, 0.2]) m.geo('cyl', 0.06, 0.4, 0.06, 0x3a3a44, x + fx * u + right(a)[0] * w, y, z + fz * u + right(a)[1] * w); },
+  hay: (m, x, y, z, yaw, k) => {      // rotoballe coricate, due o tre in fila
+    const [fx, fz] = fwd(yaw), n = 2 + Math.floor(hsh(k) * 2);
+    for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 1.7; m.geo('cylx', 1.35, 0.72, 0.72, 0xd8b862, x + fx * o, y + 0.72, z + fz * o, yaw + Math.PI / 2 + (hsh(k + i) - 0.5) * 0.3, { ao: 0.35 }); }
+  },
+  bush: (m, x, y, z, yaw, k) => { m.geo('sph', 1.3, 0.9, 1.3, 0x3f7a30, x, y + 0.7, z, 0, { jit: 0.2, seed: k, ao: 0.5 }); m.geo('sph', 0.9, 0.7, 0.9, 0x4f8c36, x + 0.6, y + 1.0, z + 0.3, 0, { jit: 0.2, seed: k + 2, ao: 0.4 }); },
+  flower: (m, x, y, z, yaw, k) => { for (let i = 0; i < 7; i++) m.geo('sph', 0.16, 0.12, 0.16, [0xd9312b, 0xd9312b, 0xf2d14a, 0xf4f1ea, 0x8c6ad8][(k + i) % 5], x + (hsh(k + i) - 0.5) * 2.4, y + 0.35 + hsh(k + i * 5) * 0.25, z + (hsh(k + i * 3) - 0.5) * 2.4); m.geo('sph', 1.2, 0.3, 1.2, 0x5c9440, x, y + 0.1, z, 0, { jit: 0.2, seed: k }); },
+  fence: (m, x, y, z, yaw) => { const [fx, fz] = fwd(yaw); for (let i = 0; i < 5; i++) m.geo('cyl', 0.08, 1.1, 0.08, 0x8a6e4c, x + fx * (i - 2) * 1.4, y, z + fz * (i - 2) * 1.4); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.85, z, yaw); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.45, z, yaw); }
+};
 export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
   if (h.type === 'island') return;                   // l'isola della rotonda si costruisce con la rotonda
   if (h.type === 'pothole') {                       // buca vera: schegge d'asfalto, bordo sbriciolato, conca a gradini sempre più scura, parete lontana più chiara, a volte una pozzanghera
@@ -83,9 +176,27 @@ export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
 /* ---------- attori ---------- */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const matCache = {};
-export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; return matCache[k] || (matCache[k] = new THREE.MeshLambertMaterial({ color: c })); };
-export function part(w, h, d, color, x, y, z, parent) { const g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
-export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; parent.add(m); return m; }
+/* stile Realistico (patch «mondo»): pezzi con gli spigoli arrotondati e un filo di lucido; fumetti col carattere di sistema. setSmooth lo accende (world3d.setStyle). */
+let SMOOTH = false;
+export function setSmooth(on) { on = !!on; if (on === SMOOTH) return; SMOOTH = on; for (const k in matCache) delete matCache[k]; }
+export const isSmooth = () => SMOOTH;
+const rbCache = new Map();
+/** scatola con gli spigoli tondi (raggio 0,42 × il lato più corto): la scatola di Three.js con i vertici spinti sulla superficie arrotondata; stessi gruppi di facce (la maglia dietro resta) */
+function roundBox(w, h, d) {
+  const key = w + ',' + h + ',' + d; let g = rbCache.get(key); if (g) return g;
+  const r = Math.min(Math.min(w, h, d) * 0.42, 0.12),     // spigoli tondi ma al più 12 cm: le auto non sembrano cuscini
+    hw = w / 2 - r, hh = h / 2 - r, hd = d / 2 - r; g = new THREE.BoxGeometry(w, h, d, 4, 4, 4);
+  const P = g.attributes.position, N = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ix = clamp(x, -hw, hw), iy = clamp(y, -hh, hh), iz = clamp(z, -hd, hd), l = Math.hypot(x - ix, y - iy, z - iz);
+    if (l < 1e-9) continue; const nx = (x - ix) / l, ny = (y - iy) / l, nz = (z - iz) / l; P.setXYZ(i, ix + nx * r, iy + ny * r, iz + nz * r); N.setXYZ(i, nx, ny, nz);
+  }
+  g.translate(0, h / 2, 0); rbCache.set(key, g); return g;
+}
+export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; return matCache[k] || (matCache[k] = SMOOTH ? new THREE.MeshPhongMaterial({ color: c, shininess: 24, specular: 0x202020 }) : new THREE.MeshLambertMaterial({ color: c })); };
+export function part(w, h, d, color, x, y, z, parent) { let g; if (SMOOTH) g = roundBox(w, h, d); else { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); } const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
+/** ombra finta (disco scuro sotto i piedi): con le ombre vere del Realistico si nasconde (userData.blob) */
+export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.userData.blob = true; parent.add(m); return m; }
 export function carMesh(col, front) {
   const g = new THREE.Group();
   part(1.9, 0.75, 4.2, col, 0, 0.3, 0, g); part(1.6, 0.6, 2.1, col, 0, 1.0, -0.2, g); part(1.4, 0.45, 0.1, front ? 0x9fd4ff : 0x27324a, 0, 1.1, front ? 0.9 : -1.3, g);
@@ -110,8 +221,8 @@ export function bikerMesh(o) {
   const wheels = [];                                                                                                                 // ruote vere: pneumatico a ciambella, cerchio colorato, raggi che girano
   for (const z of [-0.78, 0.78]) {
     const w = new THREE.Group(); w.position.set(0, 0.43, z);
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035 + rim * 0.12, 6, 18), pmat(0x15131f)); tire.rotation.y = Math.PI / 2; w.add(tire);
-    const rm = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.02 + rim * 0.05, 4, 18), pmat(accent)); rm.rotation.y = Math.PI / 2; w.add(rm);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035 + rim * 0.12, SMOOTH ? 10 : 6, SMOOTH ? 40 : 18), pmat(0x15131f)); tire.rotation.y = Math.PI / 2; w.add(tire);
+    const rm = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.02 + rim * 0.05, SMOOTH ? 6 : 4, SMOOTH ? 40 : 18), pmat(accent)); rm.rotation.y = Math.PI / 2; w.add(rm);
     for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.72, 0.02), pmat(0xc9c9d4)); sp.rotation.x = k * Math.PI / 3; w.add(sp); }
     lean.add(w); wheels.push(w);
   }
@@ -155,6 +266,12 @@ export function pedal(u, ph, stand = false) {
 }
 /** testo in un fumetto (sprite) */
 export function bubbleSprite(text, color = '#f4f1ff', ink = '#14102c') {
+  if (SMOOTH) {                       // Realistico: fumetto tondo, carattere di sistema, bordi morbidi
+    const c = document.createElement('canvas'); c.width = 320; c.height = 104; const g = c.getContext('2d'); g.fillStyle = color;
+    g.beginPath(); g.moveTo(40, 8); g.arcTo(312, 8, 312, 76, 32); g.arcTo(312, 76, 8, 76, 32); g.lineTo(178, 76); g.lineTo(160, 100); g.lineTo(142, 76); g.arcTo(8, 76, 8, 8, 32); g.arcTo(8, 8, 312, 8, 32); g.closePath(); g.fill();
+    g.fillStyle = ink; g.font = '600 38px system-ui, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 160, 43);
+    const t = new THREE.CanvasTexture(c); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false })); s.scale.set(2.2, 0.72, 1); s.renderOrder = 10; return s;
+  }
   const c = document.createElement('canvas'); c.width = 160; c.height = 48; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(2, 2, 156, 34); g.fillRect(0, 4, 160, 30); g.fillRect(70, 36, 14, 8);
   g.fillStyle = ink; g.font = '16px "Press Start 2P", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 80, 20);
   const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false })); s.scale.set(2.2, 0.66, 1); s.renderOrder = 10; return s;

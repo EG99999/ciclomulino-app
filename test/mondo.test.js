@@ -13,7 +13,11 @@ import * as G from '../js/scene.js';
 const V = G.V;
 
 /** seduta simulata come in main.js: la seduta muove V, il 3D chiede strada e ambiente fino a 420 m davanti */
-function ride(idx, { skipAt = null } = {}) {
+function ride(idx, { skipAt = null, seed = 7 } = {}) {
+  const rnd = Math.random; let sd = seed >>> 0; Math.random = () => ((sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296);   // il simulatore ha un filo di rumore: qui sempre lo stesso
+  try { return rideIn(idx, skipAt); } finally { Math.random = rnd; }
+}
+function rideIn(idx, skipAt) {
   const p = plan.sessions[idx], s = new Session(p, plan.ftp, {});
   G.setRoute(null); V.theme = 'auto'; V.dist = 0; V.running = false; V.speed = 0; G.setWorkoutTerrain(true); G.setProfile(p, plan.ftp, speedFor);
   const tr = new SimTrainer(plan.ftp); tr.connected = true; let power = 0, cad = 0; tr.onData = d => { power = d.power; cad = d.cadence; };
@@ -65,7 +69,8 @@ test('Tab a metà ripetuta: si riprevede una volta sola, dal pezzo di mondo dopo
   assert.ok(c.at % 120 === 0 && c.at > c.dist && c.at <= c.dist + 120, 'taglio al prossimo pezzo di mondo: ' + JSON.stringify(c));
   const after = r.filter(x => x.d > c.at + 150 && x.type === 'recovery' && x.t < 1160);
   assert.ok(after.length && after.every(x => x.g < -2), 'dopo il taglio la strada scende');
-  assert.ok(r.filter(x => x.type === 'interval' || x.type === 'recovery').every(x => x.env === 'mountains'), 'ambiente invariato');
+  const blk = r.filter(x => x.type === 'interval' || x.type === 'recovery'), d0 = blk[0].d;
+  assert.deepEqual(blk.filter(x => x.env !== 'mountains' && x.d > d0 + 1).map(x => Math.round(x.d)), [], 'ambiente invariato (al più il primo campione, sul confine)');
 });
 
 test('celle fissate: una volta chiesta, pendenza e ambiente non cambiano anche se la seduta va avanti', () => {
