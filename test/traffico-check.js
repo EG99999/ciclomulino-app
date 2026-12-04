@@ -49,8 +49,14 @@ export function measure(seconds = 1800, speed = 8, dt = 1 / 30) {
   Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, hitT: 0, shake: 0, inv: 0, running: true, auto: true, traffic: true, hazards: true, time: 0, speed, events: [], theme: 'auto' });
   for (const x of G.crossers) x.hold = 0;
   const pairs = {}, rider = {}, hits = []; let frames = 0;
+  // movimento: il traffico non deve «risolvere» le sovrapposizioni restando fermo
+  const side = x => Math.sign(x.u * x.d), prevSide = new Map(G.crossers.map(x => [x, side(x)])), ring = G.autos.filter(c => c.kind === 'ring'), ramp = G.autos.filter(c => c.kind === 'ramp');
+  const prevPhi = new Map(ring.map(c => [c, c.phi])), prevSt = new Map(ramp.map(c => [c, c.st])); let crossings = 0, ringHeld = 0, ringFrames = 0, merged = 0;
   for (let t = 0; t < seconds; t += dt) {
     V.time += dt; V.dist += speed * dt; G.updateWorld(dt); hits.push(...G.drainEvents().filter(e => e.type === 'hit')); frames++;
+    for (const x of G.crossers) { const s = side(x); if (prevSide.get(x) < 0 && s > 0) crossings++; prevSide.set(x, s); }
+    for (const c of ring) { ringFrames++; if (Math.abs(c.phi - prevPhi.get(c)) < 1e-9) ringHeld++; prevPhi.set(c, c.phi); }
+    for (const c of ramp) { if (c.st === 'free' && prevSt.get(c) !== 'free') merged++; prevSt.set(c, c.st); }
     const s = snapshot(), me = box(V.dist, V.lat * 0.7 * RH, 0.9, 0.35);
     for (let i = 0; i < s.length; i++) {
       if (hit(s[i].b, me)) rider[s[i].cat] = (rider[s[i].cat] || 0) + 1;
@@ -58,7 +64,7 @@ export function measure(seconds = 1800, speed = 8, dt = 1 / 30) {
     }
   }
   const total = Object.values(pairs).reduce((a, b) => a + b, 0);
-  return { frames, total, pairs, rider, hits: hits.length };
+  return { frames, total, pairs, rider, hits: hits.length, crossings, ringHeldPct: ringHeld / ringFrames * 100, merged };
 }
 
 if (process.argv[1] && /traffico-check\.js$/.test(process.argv[1])) {

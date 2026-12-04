@@ -11,5 +11,9 @@ for (const sp of [9, 12]) {
     assert.ok(r.total < r.frames * 0.005, 'sovrapposizioni tra veicoli: ' + r.total + ' su ' + r.frames + ' ' + JSON.stringify(r.pairs));
     assert.ok(rider < r.frames * 0.0015, 'sovrapposizioni col ciclista: ' + rider + ' ' + JSON.stringify(r.rider));
     assert.equal(r.hits, 0, 'in allenamento nessuno colpisce il ciclista');
+    // e il traffico si muove (prima delle correzioni, in 30 min a 9 m/s: 1276 attraversamenti, rotonda ferma 4%, 314 immissioni; dopo: 1197, 23%, 228)
+    assert.ok(r.crossings > 120, 'auto che attraversano gli incroci: ' + r.crossings);
+    assert.ok(r.ringHeldPct < 45, 'auto della rotonda ferme: ' + r.ringHeldPct.toFixed(1) + '%');
+    assert.ok(r.merged > 15, "auto che completano l'immissione: " + r.merged);
   });
 }
