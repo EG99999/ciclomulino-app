@@ -5,6 +5,7 @@
 import { gradeOf } from './plan.js';
 import { speedFor } from './physics.js';
 import { stepTraffic, riderStep, SIZE as TSIZE, HOME } from './traffic.js';
+import { townSigns } from './layout3d.js';
 
 export const V = {
   theme: 'auto',      // 'auto' | country | hills | mountains | city
@@ -195,6 +196,8 @@ export function townOf(d) {
   const P = ENV_LEN * 4, i = Math.floor((d - ENV_LEN * 3) / P), s = i * P + ENV_LEN * 3;
   return { i, start: s, church: s + ENV_LEN / 2, side: churchSide(s), name: townName(i * 7) };
 }
+/** cartelli d'inizio e fine paese fra a e b (layout3d.townSigns), per il 3D e per il Pixel 2D; con un ambiente bloccato a mano niente cartelli (scelta di Elia) */
+export function townSignsAt(a, b, roadsAt = null) { return V.theme !== 'auto' ? [] : townSigns(a, b, { envOf: envD, townOf, roadsAt }); }
 const tk = k => TH[k] || TH.country;
 function palette() {
   if (V.theme !== 'auto') { V.env = V.theme; return tk(V.theme); }

@@ -4,7 +4,9 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, TOWN, CHURCH, casaDims } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, SIGN, TOWN, CHURCH, casaDims } from './layout3d.js';
+const SIGN_MATS = new Map();                         // facce dei cartelli coi nomi dei paesi: una per nome e tipo, mai liberate
+export const EXTRA_LAT = { rail: 5.0, railHalf: 0.06, ditch: 5.7 };      // Realistico: guardrail in Prealpi, fosso in pianura (m dal centro): fuori dal marciapiede dei pedoni
 import * as M from './models3d.js';
 
 const V = G.V;
@@ -242,13 +244,13 @@ void main(){
   _extrasReal(E, d0, d1, roads) {
     const P = this.path, s0 = this._surf; this._surf = null;                 // i fossi non sono strade: mezzi e pedoni non ci salgono sopra
     for (const side of [-1, 1]) {
-      let a = null; const flush = b => { if (a == null) return; for (const [l0, l1, col, dy] of [[5.7, 6.3, 0x4f7f37, 0.03], [6.3, 7.1, 0x4f6f72, 0.035], [7.1, 7.7, 0x4a7834, 0.03]]) this._drape(E, a, b, side > 0 ? l0 : -l1, side > 0 ? l1 : -l0, col, dy); a = null; };
+      let a = null; const flush = b => { if (a == null) return; for (const [l0, l1, col, dy] of [[EXTRA_LAT.ditch, 6.3, 0x4f7f37, 0.03], [6.3, 7.1, 0x4f6f72, 0.035], [7.1, 7.7, 0x4a7834, 0.03]]) this._drape(E, a, b, side > 0 ? l0 : -l1, side > 0 ? l1 : -l0, col, dy); a = null; };
       for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'country' && !onSideRoad(roads, d + 2, side * 6.7, 2.5); if (ok && a == null) a = d; if (!ok) flush(d); }
       flush(d1);
     }
     this._surf = s0;
     for (let d = d0; d < d1 - 1e-6; d += 4) { if (this.envOf(d + 2) !== 'mountains') continue;
-      for (const side of [-1, 1]) { const q = P.frame(d, side * 5.0), m = P.frame(d + 2, side * 5.0); E.box(0.12, 0.78, 0.12, 0x8f969c, q.x, q.y, q.z, q.yaw); E.box(0.08, 0.3, 4.05, 0xc5cacf, m.x, m.y + 0.42, m.z, m.yaw); } }
+      for (const side of [-1, 1]) { const q = P.frame(d, side * EXTRA_LAT.rail), m = P.frame(d + 2, side * EXTRA_LAT.rail); E.box(0.12, 0.78, 0.12, 0x8f969c, q.x, q.y, q.z, q.yaw); E.box(0.08, 0.3, 4.05, 0xc5cacf, m.x, m.y + 0.42, m.z, m.yaw); } }
   }
   /** paese: marciapiede fino alle facciate (interrotto dalle strade laterali) e sagrato davanti alla chiesa. Non sono strade: mezzi e pedoni non ci salgono */
   _townGround(R, d0, d1, roads, town) {
@@ -319,6 +321,8 @@ void main(){
     }
     if (st.skirt) { const S2 = new M.Merger(); for (const side of [-1, 1]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 6) { const f = P.frame(d, side * W), y = f.y + terrainH(d, side * W, st.amp, st.quant); rr.push([[f.x, y, f.z], [f.x, y - 7, f.z]]); cc.push([new THREE.Color(0x73a047), new THREE.Color(Math.floor(d / 6) % 2 ? 0x8a5a3a : 0x7a4e32)]); } S2.strip(rr, cc); } grp.add(S2.mesh(this.matV)); }
     if (st.hi) { const E = new M.Merger(); this._extrasReal(E, d0, d1, roads); if (E.p.length) { const em = E.mesh(this.matV); em.receiveShadow = !!this.shadows; grp.add(em); } }
+    const signs = G.townSignsAt(d0, d1, (a, b) => this._sideRoads(a, b));      // cartelli d'inizio e fine paese (niente col tema bloccato)
+    for (const s of signs) this._townSign(D, grp, s); grp.userData.signs = signs;
     const tm = T.mesh(this.matV), rm = R.mesh(this.matV), dm = D.mesh(this.matV);                   // terreno, strada e scenario restano gli ultimi tre (i test li leggono lì)
     if (this.shadows) { tm.receiveShadow = rm.receiveShadow = true; dm.castShadow = true; }
     grp.add(tm, rm, dm); grp.userData.surf = this._surf; this._surf = null; this.world.add(grp); return grp;
@@ -363,6 +367,31 @@ void main(){
       }
       if (rows.length > 1) this._ribbon(R, rows, asph);
     }
+  }
+  /** cartello d'inizio o fine paese: palo e retro grigio nel pezzo di mondo (D); la faccia scritta è una mesh a parte con la texture del nome (in cache per nome) */
+  _townSign(D, grp, s) {
+    const P = this.path, st = this.style, f = P.frame(s.d, SIGN.lat), y = f.y + groundH(s.d, SIGN.lat, st.amp, st.quant, st.W), fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    if (st.hi) D.geo('cyl', 0.05, SIGN.y + SIGN.h, 0.05, 0x80868c, f.x + fx * 0.06, y, f.z + fz * 0.06); else D.box(0.1, SIGN.y + SIGN.h, 0.1, 0x777777, f.x + fx * 0.06, y, f.z + fz * 0.06);
+    D.box(SIGN.w, SIGN.h, 0.04, 0x9aa0a6, f.x, y + SIGN.y, f.z, f.yaw);
+    if (typeof document === 'undefined') return;                                 // nei test in Node niente texture: il cartello c'è lo stesso (palo e retro)
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(SIGN.w - 0.04, SIGN.h - 0.04), this._signMat(s.kind, s.name));
+    m.position.set(f.x - fx * 0.03, y + SIGN.y + SIGN.h / 2, f.z - fz * 0.03); m.rotation.y = f.yaw + Math.PI; m.receiveShadow = !!this.shadows; grp.add(m);
+  }
+  /** faccia del cartello: bianca col bordo nero e il nome (su due righe se è lungo); a fine paese la barra rossa. Una per nome, tenuta per sempre (sono al più 42) */
+  _signMat(kind, name) {
+    const key = kind + '|' + name; let m = SIGN_MATS.get(key); if (m) return m;
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const c = cv.getContext('2d'), maxW = 432, font = s => `bold ${s}px "Arial Narrow", Arial, Helvetica, sans-serif`;
+    c.fillStyle = '#f5f5f0'; c.fillRect(0, 0, 512, 256); c.strokeStyle = '#161616'; c.lineWidth = 14; c.strokeRect(18, 18, 476, 220);
+    c.fillStyle = '#161616'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const fit = (lines, s, min) => { c.font = font(s); while (s > min && Math.max(...lines.map(l => c.measureText(l).width)) > maxW) { s -= 4; c.font = font(s); } return s; };
+    const cut = [...name].map((ch, i) => ch === ' ' || ch === '-' ? i : -1).filter(i => i > 0).sort((p, q) => Math.abs(p - name.length / 2) - Math.abs(q - name.length / 2))[0];
+    if (fit([name], 112, 72) <= 72 && c.measureText(name).width > maxW && cut != null) {          // non ci sta su una riga: due righe, tagliate allo spazio (o al trattino) più vicino al centro
+      const l1 = name[cut] === '-' ? name.slice(0, cut + 1) : name.slice(0, cut), l2 = name.slice(cut + 1), s = fit([l1, l2], 92, 40);
+      c.fillText(l1, 256, 128 - s * 0.55); c.fillText(l2, 256, 128 + s * 0.6);
+    } else { fit([name], 112, 40); c.fillText(name, 256, 132); }
+    if (kind === 'out') { c.strokeStyle = '#c8202a'; c.lineWidth = 22; c.beginPath(); c.moveTo(44, 216); c.lineTo(468, 40); c.stroke(); }
+    const tex = new THREE.CanvasTexture(cv); tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    m = new THREE.MeshLambertMaterial({ map: tex }); SIGN_MATS.set(key, m); return m;
   }
   /** cartello dell'incrocio nel Realistico, rivolto a chi arriva: palo tondo; STOP rosso col bordo bianco; precedenza = triangolo rovesciato bianco col bordo rosso (il semaforo resta com'è) */
   _signReal(D, kind, q) {

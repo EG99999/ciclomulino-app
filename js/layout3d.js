@@ -128,6 +128,27 @@ function footOnRoad(roads, a0, a1, lat, dp) {
   for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) if (onSideRoad(roads, a0 + (a1 - a0) * i / na, s * (b0 + dp * j / nb), 1.6)) return true;
   return false;
 }
+/* ---------- cartelli col nome del paese (scelte di Elia: in tutti gli stili; con PAESE bloccato a mano niente cartelli) ----------
+   Bianchi col bordo nero; quello di fine paese ha la barra rossa. A destra, rivolti a chi arriva: palo a 5,55 m (prima del fosso, 5,7 m),
+   pannello largo 1,5 m (da 4,8 a 6,3 m: fuori dai pedoni, 4,2-4,7 m) alto 0,75 m, da 1,55 m in su. */
+export const SIGN = { lat: 5.55, w: 1.5, h: 0.75, y: 1.55, before: 6, after: 4 };
+/** cartelli fra a e b: [{ d, kind: 'in' | 'out', name }]. Si cercano su una griglia assoluta (ogni 2 m), così i pezzi vicini trovano gli stessi;
+ *  ogni cartello lo costruisce il pezzo che contiene d. Fra due paesi attaccati: fine del primo e inizio del secondo, 3 m prima e 3 m dopo. */
+export function townSigns(a, b, { envOf, townOf, roadsAt = null }) {
+  const STEP = 2, M = 40, out = [], key = d => { if (d < 0 || envOf(d) !== 'city') return null; const t = townOf(d); return t && t.name ? t.name : null; };
+  const place = (d0, kind, name, dir) => {                              // su una strada laterale: più in là (fuori dal paese), 4 m alla volta
+    for (let i = 0; i < 6; i++) { const d = d0 + dir * i * 4; if (d < 0) return; if (!roadsAt || !onSideRoad(roadsAt(d - 12, d + 12), d, SIGN.lat, SIGN.w / 2 + 0.6)) { if (d >= a && d < b) out.push({ d, kind, name }); return; } }
+  };
+  let d = Math.floor(Math.max(0, a - M) / STEP) * STEP, prev = key(d);
+  for (d += STEP; d < b + M; d += STEP) {
+    const k = key(d); if (k === prev) continue;
+    const edge = d - STEP / 2, both = !!(prev && k);
+    if (prev) place(edge + (both ? -3 : SIGN.after), 'out', prev, 1);
+    if (k) place(edge + (both ? 3 : -SIGN.before), 'in', k, -1);
+    prev = k;
+  }
+  return out;
+}
 /** case, chiesa e lampioni del paese nel pezzo c. opts: { envOf, townOf, path, amp, quant, W, roadsAt(a, b) → sideRoads } */
 export function townDecor(c, { envOf, townOf, path, amp, quant = 0, W = 90, roadsAt = null }) {
   const out = [], d0 = c * CH, d1 = d0 + CH, S = TOWN.slot, roads = roadsAt ? roadsAt(d0 - 20, d1 + 20) : null;

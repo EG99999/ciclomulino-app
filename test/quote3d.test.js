@@ -5,11 +5,11 @@
 // i pedoni non entrano negli edifici, la transenna dei lavori è larga quanto quella che il ciclista evita.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as G from '../js/scene.js';
-import { World3D, STYLES, pedLat, SPRITE_SIZE, FAR_PICK } from '../js/world3d.js';
+import { World3D, STYLES, pedLat, SPRITE_SIZE, FAR_PICK, EXTRA_LAT } from '../js/world3d.js';
 import { readFileSync } from 'node:fs';
 import * as M from '../js/models3d.js';
 import { Path } from '../js/path3d.js';
-import { CH, ROAD_HALF, DECOR_R, chunkDecor, townDecor, decorType, casaDims, TOWN, CHURCH, terrainLats, groundH } from '../js/layout3d.js';
+import { CH, ROAD_HALF, DECOR_R, chunkDecor, townDecor, decorType, casaDims, TOWN, CHURCH, SIGN, terrainLats, groundH } from '../js/layout3d.js';
 
 /* ---------- THREE minimo: quanto basta per costruire la geometria in Node ---------- */
 class Color {
@@ -157,6 +157,8 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
     n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
   }
   assert.ok(n > 3000, 'controllati ' + n); assert.deepEqual(inside.slice(0, 5), [], 'elementi nella fascia dei pedoni (' + hi.toFixed(2) + ' m)');
+  assert.ok(SIGN.lat - SIGN.w / 2 > hi, `cartelli dei paesi: bordo a ${SIGN.lat - SIGN.w / 2} m, pedoni fino a ${hi.toFixed(2)} m`);       // 4 dic: cartelli, guardrail e fossi
+  assert.ok(EXTRA_LAT.rail - EXTRA_LAT.railHalf > hi && EXTRA_LAT.ditch > hi, `guardrail (${EXTRA_LAT.rail} m) e fossi (${EXTRA_LAT.ditch} m) fuori dal marciapiede (${hi.toFixed(2)} m)`);
   // mezzi della strada (logica di scene.js, mezza larghezza dei modelli 3D) e auto degli incroci ferme alla linea
   const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');
   Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 8, events: [] }); V._ld = null;
@@ -269,4 +271,16 @@ test('paese nel mondo 3D (PAESE bloccato): case e chiesa posate sul terreno, fuo
       assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
     }
   } finally { V.theme = 'country'; }
+});
+test('cartelli nel mondo 3D: inizio e fine del paese col suo nome, in ogni stile (senza piano il primo paese è a 2,7 km); col PAESE bloccato nessuno', () => {
+  const th = V.theme; V.theme = 'auto';
+  try {
+    const t = G.townOf(2800); assert.ok(t && t.name);
+    for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real']) {
+      const w = world(key), signs = []; for (let c = 20; c < 33; c++) signs.push(...w._buildChunk(c).userData.signs);
+      assert.deepEqual(signs.map(s => s.kind + ' ' + s.name), ['in ' + t.name, 'out ' + t.name], key);
+      assert.ok(signs[0].d < t.start && signs[0].d > t.start - 12 && signs[1].d > t.start + 800, key + ': ' + signs.map(s => s.d).join(', '));
+    }
+    V.theme = 'city'; const w = world('real'); for (let c = 20; c < 33; c++) assert.deepEqual(w._buildChunk(c).userData.signs, []);
+  } finally { V.theme = th; }
 });

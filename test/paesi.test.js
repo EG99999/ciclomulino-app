@@ -9,7 +9,7 @@ import { Session } from '../js/session.js';
 import { speedFor } from '../js/physics.js';
 import { Path } from '../js/path3d.js';
 import { Route } from '../js/route.js';
-import { CH, TOWN, CHURCH, casaDims, townDecor, chunkDecor, sideRoads, onSideRoad, churchOf, sagratoOf } from '../js/layout3d.js';
+import { CH, TOWN, CHURCH, casaDims, townDecor, chunkDecor, sideRoads, onSideRoad, churchOf, sagratoOf, townSigns, SIGN } from '../js/layout3d.js';
 import * as G from '../js/scene.js';
 const V = G.V;
 
@@ -47,6 +47,35 @@ test('PAESE bloccato a mano: paese continuo, una chiesa ogni 1,3 km; un altro am
   V.theme = 'city'; assert.equal(G.townOf(100).church, 650); assert.equal(G.townOf(1400).church, 1950); assert.notEqual(G.townOf(100).name, G.townOf(1400).name);
   V.theme = 'country'; assert.equal(G.townOf(100), null);
   V.theme = 'auto'; assert.equal(G.townOf(100), null); assert.equal(G.townOf(2800).start, 2700); assert.equal(G.townOf(2800).church, 3150); assert.equal(G.townOf(2800 + 3600).start, 6300);
+});
+
+/* ---------- cartelli col nome (in tutti gli stili; con PAESE bloccato niente cartelli) ---------- */
+test('cartelli: inizio paese 6 m prima e fine paese 4 m dopo, col nome del paese; pezzi vicini trovano gli stessi cartelli; niente cartelli col tema bloccato', () => {
+  const segs = workout(2), towns = segs.filter(s => s.env === 'city' && s.d1 < 13000);
+  const all = G.townSignsAt(0, 13000).filter(x => x.d < 12900);
+  for (const s of towns) {
+    const name = G.townOf(s.d0 + 1).name, ins = all.filter(x => x.kind === 'in' && Math.abs(x.d - (s.d0 - SIGN.before)) < 2.5), outs = all.filter(x => x.kind === 'out' && Math.abs(x.d - (s.d1 + SIGN.after)) < 2.5);
+    if (s.d0 > 10) assert.deepEqual(ins.map(x => x.name), [name], 'inizio di ' + name + ' a ' + s.d0);
+    assert.deepEqual(outs.map(x => x.name), [name], 'fine di ' + name + ' a ' + s.d1);
+  }
+  for (const x of all) assert.ok(towns.some(s => x.kind === 'in' ? Math.abs(x.d - (s.d0 - SIGN.before)) < 2.5 : Math.abs(x.d - (s.d1 + SIGN.after)) < 2.5), 'cartello fuori posto: ' + x.kind + ' ' + x.name + ' a ' + x.d);
+  assert.ok(all.length >= 2 * towns.length - 1, 'cartelli ' + all.length + ' per ' + towns.length + ' paesi');
+  const byChunk = []; for (let c = 0; c < 100; c++) byChunk.push(...G.townSignsAt(c * CH, (c + 1) * CH));
+  assert.deepEqual(byChunk.filter(x => x.d < 12000), all.filter(x => x.d < 12000), 'pezzo per pezzo come tutto insieme');
+  for (const th of ['city', 'country', 'hills', 'mountains']) { V.theme = th; assert.deepEqual(G.townSignsAt(0, 6000), [], 'tema bloccato: ' + th); }
+  V.theme = 'auto'; G.setWorkoutTerrain(false);
+});
+
+test('cartelli sul percorso vero: Rovato all\'ingresso e all\'uscita, solo paesi grandi del file; mai su incroci, rotonde e immissioni', () => {
+  const r = new Route(JSON.parse(readFileSync(new URL('../routes/chiari-brescia.json', import.meta.url), 'utf8'))); G.setRoute(r); V.theme = 'auto';
+  const all = G.townSignsAt(0, r.len), big = r.places.filter(p => p.c).map(p => p.n);
+  assert.ok(all.some(x => x.kind === 'in' && x.name === 'Rovato') && all.some(x => x.kind === 'out' && x.name === 'Rovato'), all.map(x => x.kind + ' ' + x.name).join(', '));
+  for (const x of all) assert.ok(big.includes(x.name), x.name);
+  G.setRoute(null);
+  const opts0 = { XING: G.XING, TRACK: G.TRACK, features: G.features, W: 110 }, roadsAt = (a, b) => sideRoads(a, b, opts0);
+  const envOf = d => Math.floor(d / 170) % 2 ? 'city' : 'country', townOf = d => ({ name: 'P' + Math.floor(d / 340) });      // un paese ogni 340 m: molti cartelli vicino alle strade laterali
+  const signs = townSigns(0, 2 * G.TRACK, { envOf, townOf, roadsAt }); assert.ok(signs.length > 30, 'cartelli ' + signs.length);
+  for (const x of signs) assert.ok(!onSideRoad(roadsAt(x.d - 12, x.d + 12), x.d, SIGN.lat, SIGN.w / 2), 'cartello su una strada laterale a ' + x.d);
 });
 
 /* ---------- case in fila ---------- */
