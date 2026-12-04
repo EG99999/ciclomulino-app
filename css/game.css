@@ -99,8 +99,8 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 
 .side .seg{display:flex;gap:0;margin-bottom:4px}
 .side .sl{font-family:var(--px);font-size:7px;color:var(--mute);width:60%}
-.side .sl+.sl{width:auto;flex:1}
-.side .seg .hint{margin-left:auto;font-size:15px}
+.side .sl+.sl{width:auto;flex:0 0 auto;margin-right:6px}
+.side .seg .hint{margin-left:auto;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;text-align:right}
 .side .sc{display:grid;grid-template-columns:3fr 2fr;gap:6px}
 .side .sc canvas{width:100%;height:auto;max-height:84px;aspect-ratio:auto;display:block;background:#0d0a22}
 .side .sc canvas#side{aspect-ratio:3/1}.side .sc canvas#map{aspect-ratio:2/1}
