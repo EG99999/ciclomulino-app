@@ -285,8 +285,10 @@ void main(){
       this._drape(R, dc - XROAD.half, dc + XROAD.half, -Lx, Lx, st.hi ? 0x5a5d62 : 0x555566);
       const jn = G.junctions[(((Math.round((dc - 360) / G.XING)) % G.junctions.length) + G.junctions.length) % G.junctions.length], sl = P.frame(dc - 8, 2.0), q = P.frame(dc - 9, ROAD_HALF + 1.4);
       D.box(3.4, 0.05, 0.5, 0xf4f4f4, sl.x, sl.y + 0.1, sl.z, sl.yaw);          // linea di stop sulla corsia di chi pedala
-      D.box(0.12, 5.0, 0.12, 0x555555, q.x, q.y, q.z);                          // palo
+      if (st.hi) this._signReal(D, jn.kind, q);                                   // Realistico: palo tondo, STOP rosso, precedenza a triangolo
+      else D.box(0.12, 5.0, 0.12, 0x555555, q.x, q.y, q.z);                     // palo
       if (jn.kind === 'light') D.box(0.7, 1.7, 0.5, 0x1b1b22, q.x, q.y + 3.4, q.z, q.yaw);
+      else if (st.hi) { /* il cartello l'ha fatto _signReal */ }
       else if (jn.kind === 'stop') { D.box(1.3, 1.3, 0.08, 0xd6232c, q.x, q.y + 3.7, q.z, q.yaw); D.box(1.0, 0.26, 0.1, 0xffffff, q.x, q.y + 4.2, q.z, q.yaw); }
       else { D.box(1.5, 0.45, 0.08, 0xd6232c, q.x, q.y + 4.55, q.z, q.yaw); D.box(1.0, 0.4, 0.08, 0xd6232c, q.x, q.y + 4.15, q.z, q.yaw); D.box(0.5, 0.35, 0.08, 0xd6232c, q.x, q.y + 3.8, q.z, q.yaw); }
       for (const off of [-6.2, 6.2]) for (let i = -3; i <= 3; i++) { const q = P.frame(dc + off, i * 1.0); D.box(0.55, 0.05, 1.4, 0xf4f4f4, q.x, q.y + 0.1, q.z, q.yaw); }
@@ -329,7 +331,16 @@ void main(){
       const rings = [0, 1.9, 4, 6, 7.2, 8.5, ROUND.r], n = 28;
       this._ribbon(R, rings.map(r => { const row = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI; row.push([dc + r * Math.sin(a), ROUND.x + r * Math.cos(a)]); } return row; }), asph);
       const r2 = Math.min(ROUND.reach, W); this._drape(R, dc - ROUND.half, dc + ROUND.half, ROUND.arm0, r2, asph, -0.01); this._drape(R, dc - ROUND.half, dc + ROUND.half, -r2, -ROUND.arm0, asph, -0.01);   // bracci laterali, 1 cm sotto la piazza dove si toccano
-      if (!clear) {                                                                                                  // se si parte dentro la rotonda, l'isola con albero e cartello non c'è
+      if (!clear && st.hi) {                                                                                         // Realistico: cordolo tondo, prato, un albero vero e il cartello blu tondo verso chi arriva
+        const c0 = P.frame(dc, ROUND.x), y0 = c0.y + this.sideY(dc, ROUND.x);
+        D.geo('cyl', 2.05, 0.55, 2.05, 0xd8d6cf, c0.x, y0 - 0.3, c0.z); D.geo('cyl', 1.85, 0.62, 1.85, 0x5c9440, c0.x, y0 - 0.28, c0.z);
+        M.realTree(D, c0.x, y0 + 0.3, c0.z, Math.round(dc) + 11, 0.8);
+        const b = P.frame(dc - 3.4, ROUND.x), yb = b.y + this.sideY(dc - 3.4, ROUND.x), fx = Math.sin(b.yaw), fz = Math.cos(b.yaw);
+        D.geo('cyl', 0.05, 2.3, 0.05, 0x80868c, b.x, yb, b.z);
+        D.geo('cylx', 0.04, 0.42, 0.42, 0xf2f2f2, b.x - fx * 0.07, yb + 1.95, b.z - fz * 0.07, b.yaw + Math.PI / 2); D.geo('cylx', 0.05, 0.38, 0.38, 0x1f5fb8, b.x - fx * 0.09, yb + 1.95, b.z - fz * 0.09, b.yaw + Math.PI / 2);
+        for (let k = 0; k < 3; k++) { const a = k * 2.094 + 0.5, rx = -Math.cos(b.yaw), rz = Math.sin(b.yaw), u = Math.cos(a) * 0.22, h = Math.sin(a) * 0.22;      // tre frecce bianche in giro (rotatoria)
+          D.box(0.16, 0.07, 0.02, 0xffffff, b.x + rx * u - fx * 0.13, yb + 1.95 + h - 0.035, b.z + rz * u - fz * 0.13, b.yaw); }
+      } else if (!clear) {                                                                                           // se si parte dentro la rotonda, l'isola con albero e cartello non c'è
         const c0 = P.frame(dc, ROUND.x), y0 = c0.y + this.sideY(dc, ROUND.x);
         for (let k = 0; k < 3; k++) D.box(3.8, 0.55, 1.5, 0xd2d2da, c0.x, y0 - 0.25, c0.z, c0.yaw + k * Math.PI / 3);    // cordolo dell'isola (affonda un po': in pendenza non resta sospeso)
         for (let k = 0; k < 3; k++) D.box(3.3, 0.64, 1.0, 0x4f9a45, c0.x, y0 - 0.25, c0.z, c0.yaw + k * Math.PI / 3);   // erba
@@ -352,6 +363,15 @@ void main(){
       }
       if (rows.length > 1) this._ribbon(R, rows, asph);
     }
+  }
+  /** cartello dell'incrocio nel Realistico, rivolto a chi arriva: palo tondo; STOP rosso col bordo bianco; precedenza = triangolo rovesciato bianco col bordo rosso (il semaforo resta com'è) */
+  _signReal(D, kind, q) {
+    const fx = Math.sin(q.yaw), fz = Math.cos(q.yaw), rx = -Math.cos(q.yaw), rz = Math.sin(q.yaw), at = (a, h, f) => [q.x + rx * a - fx * f, q.y + h, q.z + rz * a - fz * f], face = q.yaw + Math.PI / 2;
+    D.geo('cyl', 0.055, 5.0, 0.055, 0x80868c, q.x, q.y, q.z);
+    if (kind === 'light') return;
+    if (kind === 'stop') { D.geo('cylx', 0.04, 0.6, 0.6, 0xf2f2f2, ...at(0, 4.1, 0.08), face); D.geo('cylx', 0.05, 0.53, 0.53, 0xc8202a, ...at(0, 4.1, 0.1), face); D.box(0.62, 0.15, 0.02, 0xffffff, ...at(0, 4.03, 0.14), q.yaw); return; }
+    const tri = (pts, col, f) => { const [a, b, c] = pts.map(([u, h]) => at(u, h, f)), C = new THREE.Color(col); D.tri(a, b, c, C); D.tri(a, c, b, C); };
+    tri([[-0.72, 4.75], [0.72, 4.75], [0, 3.5]], 0xc8202a, 0.06); tri([[-0.5, 4.63], [0.5, 4.63], [0, 3.76]], 0xf4f4f4, 0.08);
   }
   /** quota (sopra la mezzeria) delle strade laterali e delle auto che ci passano: il terreno come lo disegna la mesh + 10,5 cm */
   sideY(d, lat) { const st = this.style; return groundH(d, lat, st.amp, st.quant, st.W) + SIDE_DY; }

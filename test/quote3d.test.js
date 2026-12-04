@@ -122,6 +122,16 @@ test('scenario: niente alberi, case o animali sulle strade laterali, sulle roton
   }
 });
 
+test('Realistico: cipressi, vigneti, abeti, sassi e capre restano nel loro ingombro (DECOR_R) e non affondano più di 1 m', () => {
+  const bad = [];
+  for (const type of ['cyp', 'vine', 'pine', 'rock', 'goat', 'bush', 'flower', 'sheep', 'fence']) {        // mucca e rotoballe sforano un po' (1,9 e 2,5 m): le controllano i test sulla geometria vera (pedoni, strade laterali)
+    let r = 0, low = 0;
+    for (let k = 1; k < 400; k += 7) for (const yaw of [0, 0.9, -2.1]) { const m = new M.Merger(); M.DECOR_REAL[type](m, 0, 0, 0, yaw, k * 977, 1, 'hills'); for (let i = 0; i < m.p.length; i += 3) { r = Math.max(r, Math.hypot(m.p[i], m.p[i + 2])); low = Math.min(low, m.p[i + 1]); } }
+    if (r > DECOR_R[type] + 0.05 || low < -1) bad.push(`${type}: raggio ${r.toFixed(2)} (max ${DECOR_R[type]}), fondo ${low.toFixed(2)}`);
+  }
+  assert.deepEqual(bad, []);
+});
+
 /* ---------- pedoni ---------- */
 test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezzi della strada e dalle auto ferme agli incroci', t => {
   const peds = G.movers.filter(m => m.type === 'ped'); assert.ok(peds.length > 10);
@@ -132,10 +142,12 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
   // scenario: bordo interno (verso la strada) della geometria vera di ogni elemento, in ogni ambiente
   const p = new Path(null); let n = 0; const inside = [];
   for (const env of ['country', 'hills', 'mountains', 'city']) for (const lim of [20, 40, 42]) for (let c = 0; c < 30; c++) for (const it of chunkDecor(c, { envOf: () => env, path: p, amp: 9, lim })) {
-    const fn = M.DECOR[it.type]; if (!fn) continue; const m = new M.Merger(); fn(m, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat));
-    const rx = -Math.cos(it.yaw), rz = Math.sin(it.yaw); let inner = Infinity;
-    for (let i = 0; i < m.p.length; i += 3) inner = Math.min(inner, Math.abs(it.lat + (m.p[i] - it.x) * rx + (m.p[i + 2] - it.z) * rz));
-    n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
+    for (const D of [M.DECOR, M.DECOR_REAL]) {                                     // anche i modelli del Realistico (cipressi, vigneti, abeti, sassi, capre: 4 dic)
+      const fn = D[it.type] || M.DECOR[it.type]; if (!fn) continue; const m = new M.Merger(); fn(m, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat), env);
+      const rx = -Math.cos(it.yaw), rz = Math.sin(it.yaw); let inner = Infinity;
+      for (let i = 0; i < m.p.length; i += 3) inner = Math.min(inner, Math.abs(it.lat + (m.p[i] - it.x) * rx + (m.p[i + 2] - it.z) * rz));
+      n++; if (inner < hi) inside.push(it.type + ' (' + inner.toFixed(2) + ' m)');
+    }
   }
   const townOf = d => ({ i: Math.floor(d / 1300), start: Math.floor(d / 1300) * 1300, church: Math.floor(d / 1300) * 1300 + 650, side: Math.floor(d / 1300) % 2 ? 1 : -1, name: 'X' });
   for (const D of [M.DECOR, M.DECOR_REAL]) for (let c = 0; c < 30; c++) for (const it of townDecor(c, { envOf: () => 'city', townOf, path: p, amp: 9 })) {      // paese: case, chiesa, lampioni

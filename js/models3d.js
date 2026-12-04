@@ -156,7 +156,7 @@ function chiesa(m, x, y, z, yaw, k, side = 1) {
 /* ---------- stile Realistico: la Bassa bresciana (patch «mondo», scelte di Elia: cascine con i coppi, filari di pioppi, rotoballe, frisone) ----------
    Stessi tipi e stessi ingombri (DECOR_R) dello scenario a blocchi; side = +1 a destra della strada, −1 a sinistra. Quello che manca qui si disegna come prima. */
 const fwd = yaw => [Math.sin(yaw), Math.cos(yaw)], right = yaw => [-Math.cos(yaw), Math.sin(yaw)];
-const realTree = (m, x, y, z, k, s = 1) => {
+export const realTree = (m, x, y, z, k, s = 1) => {
   m.geo('cyl', 0.3 * s, 2.8 * s, 0.3 * s, 0x6a5b48, x, y, z);
   m.geo('sph', 2.7 * s, 2.3 * s, 2.7 * s, 0x4a8433, x, y + 4.5 * s, z, 0, { jit: 0.16, seed: k, ao: 0.5 });
   m.geo('sph', 1.8 * s, 1.5 * s, 1.8 * s, 0x5c9a3a, x + 0.7 * s, y + 5.8 * s, z - 0.4 * s, 0, { jit: 0.14, seed: k + 1, ao: 0.35 });
@@ -203,6 +203,38 @@ export const DECOR_REAL = {
     m.geo('cone', 0.26, 0.3, 0.26, 0x2b2e31, x + tx * 1.05, y + 4.72, z + tz * 1.05); m.geo('sph', 0.2, 0.26, 0.2, 0xfff1c4, x + tx * 1.05, y + 4.55, z + tz * 1.05);
   },
   casa: (...a) => casa(...a), chiesa: (...a) => chiesa(...a),
+  // Franciacorta: cipresso (colonna scura con la punta), vigneto a filari corti (sui pendii ogni pezzo sta alla sua quota: niente filari sospesi)
+  cyp: (m, x, y, z, yaw, k) => {
+    const s = 0.85 + hsh(k + 1) * 0.4, g = [0x2f4a2a, 0x36522c, 0x2a4426][Math.floor(hsh(k + 2) * 3)];
+    m.geo('cyl', 0.16, 1.0 * s, 0.16, 0x5a4a38, x, y, z);
+    m.geo('sph', 0.8 * s, 3.3 * s, 0.8 * s, g, x, y + 3.9 * s, z, 0, { jit: 0.08, seed: k, ao: 0.45 }); m.geo('cone', 0.42 * s, 1.5 * s, 0.42 * s, g, x, y + 6.6 * s, z);
+  },
+  vine: (m, x, y, z, yaw, k) => {
+    const [fx, fz] = fwd(yaw), [rx, rz] = right(yaw), leaf = hsh(k + 1) < 0.5 ? [0x5b7f2e, 0x668a34] : [0x6b8a33, 0x587a2c];
+    for (let i = 0; i < 4; i++) { const b = (i - 1.5) * 1.8;
+      for (const a of [-1.45, 1.45]) m.geo('sph', 0.32, 0.55, 1.4, leaf[(i + (a > 0)) % 2], x + rx * b + fx * a, y + 0.95, z + rz * b + fz * a, yaw, { jit: 0.08, seed: k + i * 3 + (a > 0), ao: 0.4 });
+      for (const a of [-2.95, 0, 2.95]) m.geo('cyl', 0.05, 2.1, 0.05, 0x7a6248, x + rx * b + fx * a, y - 0.5, z + rz * b + fz * a);       // pali (affondati: sul pendio non restano sospesi)
+    }
+  },
+  // Prealpi: abete rosso a palchi (a volte un larice, più chiaro e più snello), sasso di calcare con un po' di muschio, capra
+  pine: (m, x, y, z, yaw, k) => {
+    const s = 0.8 + hsh(k + 1) * 0.4, larch = hsh(k + 2) < 0.25, nar = larch ? 0.8 : 1, g = larch ? [0x5f8a3c, 0x6f9a46] : [0x24492f, 0x2d5737];
+    m.geo('cyl', 0.2 * s, 2.2 * s, 0.2 * s, 0x5a4532, x, y, z);
+    [[2.2, 1.3, 3.4], [1.75, 3.0, 3.0], [1.25, 4.6, 2.7], [0.7, 6.1, 2.2]].forEach(([r, b, h], i) => m.geo('cone', r * s * nar, h * s, r * s * nar, g[i % 2], x, y + b * s, z, hsh(k + i) * 6, { ao: 0.3 }));
+  },
+  rock: (m, x, y, z, yaw, k) => {
+    const c = [0xa8a59b, 0xb5b1a5, 0x9c988d][Math.floor(hsh(k + 1) * 3)], a = hsh(k) * 6, [fx, fz] = fwd(a);
+    m.geo('sph', 1.5, 0.95, 1.2, c, x, y + 0.35, z, a, { jit: 0.2, seed: k, ao: 0.45 });
+    m.geo('sph', 0.85, 0.7, 0.75, c, x + fx * 1.0, y + 0.25, z + fz * 1.0, a + 0.8, { jit: 0.22, seed: k + 3, ao: 0.4 });
+    m.geo('sph', 0.7, 0.18, 0.6, 0x6f8a4a, x - fx * 0.3, y + 1.15, z - fz * 0.3, a, { jit: 0.2, seed: k + 5 });     // muschio in cima
+  },
+  goat: (m, x, y, z, yaw, k) => {
+    const a = yaw + k, [fx, fz] = fwd(a), [rx, rz] = right(a), col = [0xe9e4d8, 0x8a5c38, 0xc8a676][Math.floor(hsh(k + 1) * 3)], dark = 0x3a2e26;
+    m.geo('sph', 0.28, 0.3, 0.55, col, x, y + 0.78, z, a, { ao: 0.3 });
+    m.geo('sph', 0.12, 0.16, 0.12, col, x + fx * 0.55, y + 1.0, z + fz * 0.55, a); m.geo('sph', 0.12, 0.13, 0.22, col, x + fx * 0.72, y + 1.13, z + fz * 0.72, a);   // collo e testa
+    for (const w of [-0.06, 0.06]) m.geo('cone', 0.035, 0.24, 0.035, dark, x + fx * 0.64 + rx * w, y + 1.22, z + fz * 0.64 + rz * w);                      // corna
+    for (const u of [-0.32, 0.32]) for (const w of [-0.13, 0.13]) m.geo('cyl', 0.045, 0.62, 0.045, col === 0x8a5c38 ? dark : col, x + fx * u + rx * w, y, z + fz * u + rz * w);   // la camosciata ha le zampe nere
+  },
   fence: (m, x, y, z, yaw) => { const [fx, fz] = fwd(yaw); for (let i = 0; i < 5; i++) m.geo('cyl', 0.08, 1.1, 0.08, 0x8a6e4c, x + fx * (i - 2) * 1.4, y, z + fz * (i - 2) * 1.4); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.85, z, yaw); m.box(0.08, 0.1, 6, 0x9c7e56, x, y + 0.45, z, yaw); }
 };
 export function addHazard(m, h, f) {            // f = {x,y,z,yaw} sulla corsia
