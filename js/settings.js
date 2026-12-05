@@ -12,10 +12,14 @@ export const DEFAULTS = {
   weight: 0, height: 0, ftp: 0, ftpMode: 'plan', hrMax: 0,             // peso (kg) per i W/kg; FTP personale (usata solo se ftpMode = 'personal')
   bikeColor: { frame: '', accent: '', deep: -1 },                      // vuoto = colori originali della bici scelta
   kit: { jersey: '#ff7a1a', jersey2: '#ffd070', pattern: 'zip', shorts: '#1a1a28', helmet: '#f4f1ff', skin: '#f0b890', emblem: '', emblemColor: '#ffffff', text: '', img: null },
-  style: 'voxel', traffic: true, hazards: true, gestures: true, coachMsgs: true, autoPause: true, ambient: true, showFps: false, quality: 3,
+  style: 'real', styleReal: false, traffic: true, hazards: true, gestures: true, coachMsgs: true, autoPause: true, ambient: true, showFps: false, quality: 3,
   debug: false, debugFolder: false,      // scatola nera (file .jsonl): spenta di serie, la accende l'utente; la scrittura nella cartella dati è un secondo consenso
   lastPick: { kind: 'plan', sessId: '', route: '', start: 0 }, folder: false
 };
+/** v27 (patch «mondo», scelta di Elia): il Realistico diventa lo stile di partenza, UNA volta sola per PC; chi poi sceglie un altro stile lo tiene.
+ *  styleReal è un segno di questo PC (non va su OneDrive). Ritorna true se ha cambiato qualcosa: allora main.js salva, e il salvataggio conta
+ *  come modifica recente, così la sincronizzazione carica il Realistico invece di riprendersi dal cloud lo stile vecchio. */
+export function migrateSettings(s) { if (s.styleReal) return false; s.style = 'real'; s.styleReal = true; return true; }
 /* Validazione a whitelist: ogni valore (da localStorage o da un file importato) è controllato per tipo e intervallo.
    Chiavi sconosciute vengono scartate; stringhe e colori non conformi tornano al valore precedente. */
 const HEX = /^#[0-9a-f]{6}$/i, GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, IMG = /^data:image\/png;base64,[A-Za-z0-9+/=]{1,8000}$/, SLUG = /^[\w.-]{0,60}$/, SESS = /^[\w .:+\-/]{0,80}$/;
@@ -49,7 +53,7 @@ function walk(def, base, src, path) {
 /** `o` = oggetto letto da fuori (non fidato); `base` = valori da usare dove manca o non è valido */
 export function sanitizeSettings(o, base = DEFAULTS) { return walk(DEFAULTS, base, o && typeof o === 'object' && !Array.isArray(o) ? o : {}, ''); }
 /** impostazioni che restano proprie di ogni PC (collegamenti, grafica, volume, ultima scelta): non vengono sincronizzate */
-export const SYNC_SKIP = ['cloud', 'clientId', 'folder', 'planMode', 'autoSync', 'autoFit', 'wizStep', 'lastPick', 'showFps', 'quality', 'vol', 'sound', 'debug', 'debugFolder'];
+export const SYNC_SKIP = ['cloud', 'clientId', 'folder', 'planMode', 'autoSync', 'autoFit', 'wizStep', 'lastPick', 'showFps', 'quality', 'vol', 'sound', 'debug', 'debugFolder', 'styleReal'];
 /** ciò che va su OneDrive: tutte le impostazioni tranne quelle proprie del PC */
 export function settingsPayload(s) { const o = {}; for (const k of Object.keys(s)) if (!SYNC_SKIP.includes(k)) o[k] = s[k]; return o; }
 export function loadSettings(storage) {

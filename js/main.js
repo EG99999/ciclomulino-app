@@ -13,7 +13,7 @@ import { Coach } from './coach.js';
 import * as Au from './audio.js';
 import * as G from './scene.js';
 import { Route, routeFromFile } from './route.js';
-import { loadSettings, saveSettings, sanitizeSettings, settingsPayload } from './settings.js';
+import { loadSettings, saveSettings, sanitizeSettings, settingsPayload, migrateSettings } from './settings.js';
 import { StateSync, MOD_KEY } from './sync.js';
 import { OneDrive, CloudSync } from './onedrive.js';
 import { MS_CLIENT_ID, BUILD } from './config.js';
@@ -57,6 +57,7 @@ const A = {
   real: { csc: null, cscAt: -1e9, ftms: null, ftmsAt: -1e9 },   // velocità reale: dai giri ruota (CSC) o dall'FTMS del trainer
   wheel: new WheelSpeed(), cc: new CycloTracker(), ccPage: 0, ccSig: '', game: null
 };
+if (migrateSettings(S)) saveS();      // v27: una volta sola lo stile Realistico (dopo A: saveS lo usa per la sincronizzazione)
 /** km/h reali dal trainer: prima i giri ruota × circonferenza, altrimenti la velocità che manda l'FTMS; null se non arriva niente */
 function realKmh() {
   const now = performance.now(), r = A.real;

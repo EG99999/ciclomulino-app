@@ -19,7 +19,7 @@ test('impostazioni importate: nessun testo pericoloso arriva alle schermate', ()
     kit: { jersey: EVIL, jersey2: 'red', text: '<b>"x"</b>', emblem: EVIL, img: 'http://evil.example/p.png', pattern: EVIL, emblemColor: 'url(javascript:1)' },
     bikeColor: { frame: EVIL, accent: '#12345', deep: 99 }, lastPick: { kind: EVIL, route: '../../x', sessId: EVIL, start: -5 }, extra: 1 }));
   const c =sanitizeSettings(JSON.parse('{"__proto__":{"polluted":1},"constructor":{"x":1},"weight":' + JSON.stringify(EVIL) + ',"ftp":1e12,"vol":1e9,"name":' + JSON.stringify(EVIL + 'ok') + ',"style":"pixel2d","extra":1}'));
-  assert.equal(c.weight, DEFAULTS.weight); assert.equal(c.ftp, 600); assert.equal(c.vol, 1); assert.equal(c.style, 'voxel'); assert.equal(c.extra, undefined);
+  assert.equal(c.weight, DEFAULTS.weight); assert.equal(c.ftp, 600); assert.equal(c.vol, 1); assert.equal(c.style, DEFAULTS.style); assert.equal(c.extra, undefined);
   assert.ok(!/[<>"]/.test(c.name)); assert.equal(({}).polluted, undefined); assert.equal(Object.getPrototypeOf(c), Object.prototype);
   const d = sanitizeSettings(o);
   assert.equal(d.weight, DEFAULTS.weight); assert.equal(d.hrMax, DEFAULTS.hrMax); assert.equal(d.clientId, ''); assert.equal(d.planMode, DEFAULTS.planMode);
