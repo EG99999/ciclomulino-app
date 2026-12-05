@@ -7,10 +7,19 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-04 movimento-1';
+export const BUILD = '2026-12-05 mondo-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 26;
+export const VERSION = 27;
 export const NOVITA = [
+  { v: 27, data: '2026-12-05', voci: [
+    'Nuovo stile «Realistico» (tasto 5): luce del sole, ombre vere, colori naturali; alla prima apertura di questa versione diventa il tuo stile, poi resta quello che scegli',
+    'La strada segue il workout: sale nei lavori e scende nei recuperi; pianura, paese, colline e montagna cambiano con la pendenza',
+    'Paesi lombardi: case in fila coi coppi, chiesa col campanile e il sagrato, cartelli d’inizio e fine paese col nome (paesi veri attorno a Chiari; sui percorsi veri quello giusto)',
+    'Franciacorta e Prealpi: cipressi e vigneti in collina, abeti, sassi e capre in montagna, Prealpi innevate a nord',
+    'In paese è giorno in tutti gli stili (niente più cielo viola), anche nel Pixel 2D',
+    'Mezzi italiani senza marchi: utilitarie, station wagon, furgoni, camion, moto e, in paese, autobus arancioni',
+    'Nel Realistico anche l’isola delle rotonde e i cartelli di STOP e precedenza sono come quelli veri',
+    'Il tuo ciclista rinuncia a un sorpasso solo se chi sta davanti va davvero più forte'] },
   { v: 26, data: '2026-12-04', voci: [
     'Il ciclista sta a un metro dal bordo, piega nelle curve e pedala con gambe e pedivelle vere; si alza sui pedali in salita, quando spingi forte a bassa cadenza e in volata',
     'Buche: un saltino vero di 20 cm, anche nel gioco con la tastiera',
