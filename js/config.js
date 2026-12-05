@@ -19,6 +19,8 @@ export const NOVITA = [
     'In paese è giorno (niente più cielo viola) in tutti gli stili; nel PS1 fuori dal paese resta il tramonto e il cielo cambia piano entrando e uscendo',
     'Mezzi italiani senza marchi: utilitarie, station wagon, furgoni, camion, moto, autobus arancioni in paese e corriere blu anche fuori (non in montagna)',
     'Rotonde: l’asfalto si allarga sul lato di chi arriva di fronte, così autobus e camion che girano attorno all’isola non escono più dalla strada',
+    'Mezzi quasi fermi: non girano più il muso di traverso, e nessun mezzo esce con uno spigolo dalla strada (nemmeno gli autobus che partono in sorpasso)',
+    'HD-2D: le montagne lontane sono azzurrine con la neve in cima (prima erano piramidi color sabbia nella nebbia)',
     'Nel Realistico anche l’isola delle rotonde e i cartelli di STOP e precedenza sono come quelli veri',
     'Il tuo ciclista rinuncia a un sorpasso solo se chi sta davanti va davvero più forte'] },
   { v: 26, data: '2026-12-04', voci: [

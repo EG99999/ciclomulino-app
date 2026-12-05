@@ -78,31 +78,37 @@ test('autobus solo in paese, corriere anche fuori (non in montagna): compaiono c
   assert.equal(coaches.filter(b => b.active).length, 0, 'in montagna niente corriere (spariscono fuori vista)');
 });
 
-// 5 dic 2026 (scelta di Elia): alle rotonde chi arriva contromano gira attorno all'isola e autobus e camion col muso girato uscivano dall'asfalto
-// fino a 1,6 m. Ora l'asfalto si allarga (layout3d FLARE): ogni angolo dei mezzi come li disegna il 3D (centro m.x, muso girato di hd fino a yawMax,
-// world3d) sta sulla strada, sulla piazza o sull'allargamento.
-test('rotonde: i mezzi disegnati restano sull\'asfalto (strada, piazza, allargamento sul lato contromano)', t => {
+// 5 dic 2026 (scelte di Elia): alle rotonde chi arriva contromano gira attorno all'isola e autobus e camion col muso girato uscivano dall'asfalto
+// fino a 1,6 m: ora l'asfalto si allarga (layout3d FLARE). Poi il muso dei mezzi quasi fermi (girava al massimo) e la coda degli autobus che
+// partono in sorpasso dal bordo: ora il muso cala da fermi (traffic.js) e non porta mai uno spigolo fuori strada (scene.js drawYaw).
+// Ogni spigolo dei mezzi come li disegna il 3D (centro m.x, muso girato di drawYaw, world3d) sta sulla strada, sulla piazza, sull'allargamento
+// o su una strada laterale, OVUNQUE (prima del 5 dic: 1305 fotogrammi-mezzo fuori in 40 minuti, fino a 0,86 m).
+test('i mezzi disegnati restano sempre sull\'asfalto (strada, piazza e allargamento delle rotonde, strade laterali); da fermi non girano il muso', t => {
   const { sideRoads, onSideRoad, flareW, FLARE, ROAD_HALF } = L3, V = G.V, rounds = G.features.filter(f => f.type === 'round'), T = G.TRACK, wrapD = x => ((x % T) + T * 1.5) % T - T / 2;
-  let n = 0, worst = Infinity, worstWho = '', bad = [];
-  for (const theme of ['country', 'hills', 'city']) {
+  const cache = new Map(), shapesAt = d => { const k = Math.round(d / 50); if (!cache.has(k)) cache.set(k, sideRoads(k * 50 - 120, k * 50 + 120, { XING: G.XING, TRACK: G.TRACK, features: G.features })); return cache.get(k); };
+  let n = 0, nr = 0, worst = Infinity, worstWho = '', bad = [], still = 0, spun = [];
+  for (const theme of ['country', 'hills', 'city', 'mountains']) {
     Object.assign(V, { dist: 0, lat: V.rest, latT: V.rest, latV: 0, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 9, vSolo: 9, events: [], theme });
     for (let t = 0; t < 300; t += 1 / 30) {
       V.time += 1 / 30; V.speed = Math.min(9, V.capV); V.dist += V.speed / 30; G.updateWorld(1 / 30); G.drainEvents();
       for (const m of G.movers) {
-        if (m.type === 'ped' || !m.active) continue;
-        const f = rounds.find(r => Math.abs(wrapD(m.s - r.zc)) < 60); if (!f) continue;
-        const u = wrapD(m.s - f.zc), shapes = sideRoads(f.zc - 70, f.zc + 70, { XING: G.XING, TRACK: G.TRACK, features: G.features });
-        const ym = m.body ? Math.min(0.5, 1 / m.hl) : 0.5, h = Math.max(-ym, Math.min(ym, m.hd || 0)), c = Math.cos(h), s = Math.sin(h), dir = m.dir || 1;
-        for (const a of [-m.hl, 0, m.hl]) for (const b of [-m.hw, m.hw]) {
-          const pu = u + a * dir * c - b * s, pl = m.x + a * s + b * dir * c; n++;
-          if (Math.abs(pl) <= ROAD_HALF + 0.02 || onSideRoad(shapes, f.zc + pu, pl, 0)) { if (FLARE.side * pl > ROAD_HALF && Math.hypot(pu, pl - L3.ROUND.x) > L3.ROUND.r) { const mg = ROAD_HALF + flareW(pu) - FLARE.side * pl; if (mg < worst) { worst = mg; worstWho = `${m.body || m.type} a ${pu.toFixed(0)} m`; } } continue; }
-          if (bad.length < 5) bad.push(`${m.body || m.type}${m.coach ? ' (corriera)' : ''} ${theme}: angolo a ${pu.toFixed(1)} m dal centro, ${pl.toFixed(2)} m di lato`);
+        if (m.type === 'ped' || !m.active || m.ramp) continue;
+        if (m.v < 0.05) { still++; if (Math.abs(m.hd || 0) > 0.02 && spun.length < 3) spun.push(`${m.body || m.type} fermo col muso girato di ${(m.hd || 0).toFixed(2)} rad`); }
+        const h = G.drawYaw(m), c = Math.cos(h), s = Math.sin(h), dir = m.dir || 1, f = rounds.find(r => Math.abs(wrapD(m.s - r.zc)) < 60);
+        for (const a of [-m.hl, m.hl]) for (const b of [-m.hw, m.hw]) {
+          const pu = a * dir * c - b * s, pl = m.x + a * s + b * dir * c; n++; if (f) nr++;
+          if (Math.abs(pl) <= ROAD_HALF + 0.02 || onSideRoad(shapesAt(m.s + pu), m.s + pu, pl, 0)) {
+            if (f) { const u = wrapD(m.s - f.zc) + pu; if (FLARE.side * pl > ROAD_HALF && Math.hypot(u, pl - L3.ROUND.x) > L3.ROUND.r) { const mg = ROAD_HALF + flareW(u) - FLARE.side * pl; if (mg < worst) { worst = mg; worstWho = `${m.body || m.type} a ${u.toFixed(0)} m dal centro`; } } }
+            continue;
+          }
+          if (bad.length < 5) bad.push(`${m.body || m.type}${m.coach ? ' (corriera)' : ''} ${theme}: spigolo a ${pl.toFixed(2)} m di lato (v ${m.v.toFixed(1)} m/s, muso ${h.toFixed(2)} rad)${f ? ', rotonda a ' + wrapD(m.s - f.zc).toFixed(0) + ' m' : ''}`);
         }
       }
     }
   }
-  t.diagnostic(`angoli controllati ${n}; margine più stretto sull'allargamento ${worst.toFixed(2)} m (${worstWho})`);
-  assert.ok(n > 20000, 'angoli controllati ' + n);
-  assert.deepEqual(bad, [], 'angoli fuori dall\'asfalto');
+  t.diagnostic(`spigoli controllati ${n} (${nr} alle rotonde); mezzi fermi ${still}; margine più stretto sull'allargamento ${worst.toFixed(2)} m (${worstWho})`);
+  assert.ok(n > 1e6 && nr > 20000 && still > 100, `spigoli controllati ${n}, alle rotonde ${nr}, mezzi fermi ${still}`);
+  assert.deepEqual(bad, [], 'spigoli fuori dall\'asfalto');
+  assert.deepEqual(spun, [], 'mezzi fermi col muso girato');
   assert.ok(worst > 0.05, `margine più stretto sull'allargamento ${worst.toFixed(2)} m (${worstWho})`);
 });

@@ -258,13 +258,15 @@ export function stepTraffic(T, dt) {
       if (Math.abs(nx - b.x) < lim && Math.abs(nx - b.x) < Math.abs(a.x - b.x)) { blocked = true; break; }
     }
     if (blocked) a.xv = 0; else a.x = nx;
-    a.hd = Math.atan2(a.xv, Math.max(0.8, a.v));
     // sicurezza: mai dentro chi sta davanti nella stessa riga (dopo il passo)
     const ld = leaderOf(a, boxes, L, a.x, a.hl + 6);
     if (ld && ld.gap < 0.12) {                                              // ci si ferma dietro, ma mai all'indietro (prima si poteva finire addosso a chi segue)
       const back = wrapD(ld.b.s - a.dir * (a.hl + ld.b.hl + 0.12) - s0, L) * a.dir;
       a.s = back > 0 ? ((ld.b.s - a.dir * (a.hl + ld.b.hl + 0.12)) % L + L) % L : s0; a.v = Math.min(a.v, Math.max(0, ld.vL));
     }
+    // muso (solo disegno): segue lo spostamento di lato; da quasi fermo un mezzo non si gira (prima con max(0,8, v) a passo d'uomo girava
+    // al massimo e lo spigolo usciva dalla strada); sotto 2,5 m/s il giro cala fino a zero. Il limite vero lo mette scene.js drawYaw (calcolato dopo la frenata di sicurezza: con la velocità vera)
+    a.hd = Math.atan2(a.xv, Math.max(2.5, a.v)) * Math.min(1, a.v / 2.5);
     a.box && Object.assign(a.box, { s: a.s, x: a.x, v: a.v, dir: a.dir });
   }
 }

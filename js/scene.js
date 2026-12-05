@@ -570,6 +570,18 @@ export function pedHiddenAt(d, lat = 0) {
   const p = FLARE.pts;
   return features.some(f => { if (f.type !== 'round') return false; const u = wrapD(d - f.zc); return Math.abs(u) < 30 || FLARE.side * lat > 0 && u > p[0][0] - 2 && u < p[p.length - 1][0] + 2; });
 }
+/** muso girato (rad) come lo disegna il 3D, solo disegno (5 dic 2026, scelta di Elia): al più yawMax (un mezzo lungo si gira meno) e mai tanto
+ *  da far uscire uno spigolo dall'asfalto. Il mezzo gira attorno al suo centro, quindi in un cambio di riga muso e coda sporgono di hl·sin:
+ *  un autobus che parte in sorpasso dal bordo destro allargava la coda fuori strada fino a 0,3 m. Alle rotonde (entro 60 m) basta yawMax:
+ *  lì ci sono la piazza e l'allargamento (layout3d FLARE), controllati da test/mezzi.test.js. */
+export function drawYaw(m) {
+  const ym = m.body ? Math.min(0.5, 1 / m.hl) : 0.5, h = Math.max(-ym, Math.min(ym, m.hd || 0));
+  if (!m.hl || !h) return h;
+  const room = (RH - Math.abs(m.x) - m.hw) / m.hl;
+  if (room >= Math.abs(Math.sin(h)) || features.some(f => f.type === 'round' && Math.abs(wrapD(m.s - f.zc)) < 60)) return h;
+  const lim = room <= 0 ? 0 : Math.asin(room);
+  return Math.max(-lim, Math.min(lim, h));
+}
 /** posizione laterale (−3…+3) di un'auto che attraversa; in allenamento le auto in attesa restano ferme sul bordo */
 /** posizione laterale (unità di 1,2 corsie; ±1 circa = bordo strada) di un'auto che attraversa: ognuna guida da sola */
 export function crosserU(x) { return x.u; }

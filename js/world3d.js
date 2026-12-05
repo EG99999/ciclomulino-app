@@ -22,7 +22,8 @@ export const STYLES = {
     // le sagome viola delle montagne verso un azzurro di foschia (moltiplica i colori dei vertici: il materiale delle montagne non ha nebbia)
     day: { top: 0x3f86da, bottom: 0xcfe6fa, fog: 0xcfe6fa, hemi: [0xe6f2ff, 0x5d7a48, 0.9], sun: [0xfff0d2, 0.9], mtnK: [1.85, 2.8, 1.65] } },
   iso: { name: 'Diorama isometrico', px: 3, levels: 10, dither: 0.25, blur: 0.9, bloom: 0, focus: 0.5, vig: 0.5, grain: 0, top: 0xe9dcbc, bottom: 0xe9dcbc, fog: null, W: 24, amp: 2.2, quant: 0, lim: 20, skirt: true, ortho: true, fov: 50, hemi: [0xffffff, 0xa6a0c4, 0.75], sun: [0xfff1d4, 1.0], sprite: false, mountains: false, flat: false, view: 110, bg: 0xe9dcbc },
-  hd2d: { name: 'HD-2D', px: 1, levels: 0, dither: 0, blur: 0.55, bloom: 0.3, focus: 0.72, vig: 0.55, grain: 0.02, top: 0x3c78c8, bottom: 0xffd9a0, fog: [0xf3d9b0, 45, 320], W: 100, amp: 11, quant: 0, lim: 42, skirt: false, ortho: false, fov: 34, hemi: [0xfff0d8, 0x7a8a60, 0.8], sun: [0xffcf90, 1.05], sprite: true, mountains: true, flat: false, view: 300 },
+  hd2d: { name: 'HD-2D', px: 1, levels: 0, dither: 0, blur: 0.55, bloom: 0.3, focus: 0.72, vig: 0.55, grain: 0.02, top: 0x3c78c8, bottom: 0xffd9a0, fog: [0xf3d9b0, 45, 320], W: 100, amp: 11, quant: 0, lim: 42, skirt: false, ortho: false, fov: 34, hemi: [0xfff0d8, 0x7a8a60, 0.8], sun: [0xffcf90, 1.05], sprite: true, mountains: true, flat: false, view: 300,
+    mtn: [0x93a9c9, 0x8299bd, 0xf2f6ff], mtnSnow: true },      // montagne lontane (5 dic 2026, scelta di Elia): nella nebbia color sabbia erano piramidi gialle; ora azzurrine senza nebbia e con la neve in cima
   // Realistico (patch «mondo», scelta di Elia «tipo Zwift»): risoluzione piena e antialias, ombre vere, forme morbide, Bassa bresciana e Prealpi sempre a nord
   real: { name: 'Realistico', px: 1, hi: true, levels: 0, dither: 0, blur: 0, bloom: 0, vig: 0.16, grain: 0, grade: 1, top: 0x3a86dc, bottom: 0xd5e6f1, fog: [0xd5e6f1, 110, 330], W: 110, amp: 9, quant: 0, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdcecff, 0x7c8b58, 0.58], sun: [0xfff1dc, 1.2], sprite: false, mountains: false, alps: true, shadows: true, smooth: true, flat: false, view: 300 }
 };
@@ -319,7 +320,7 @@ void main(){
     if (st.mountains) {                                    // montagne lontane, che sfumano nella nebbia (in PS1 sagome senza nebbia: vedi STYLES.ps1.mtn)
       const MM = new M.Merger(), mc = st.mtn || [0x6f9a8a, 0x8a93b0, 0xf4f8ff];
       for (let j = 0; j < 2; j++) { const seed = c * 53 + j; if (hsh(seed) < 0.55) { const side = hsh(seed + 1) < 0.5 ? -1 : 1, lat = side * (230 + hsh(seed + 2) * 140), d = d0 + hsh(seed + 3) * CH, f = P.frame(d, lat), hgt = 70 + hsh(seed + 4) * 110, w = 110 + hsh(seed + 5) * 90, hi = this.envOf(d) === 'mountains';
-        MM.pyramid(w, hgt, w * 0.8, hi ? mc[1] : mc[0], f.x, f.y - 4, f.z, hsh(seed) * 3); if (hi) MM.pyramid(w * 0.34, hgt * 0.3, w * 0.27, mc[2], f.x, f.y - 4 + hgt * 0.7, f.z, 0); } }
+        MM.pyramid(w, hgt, w * 0.8, hi ? mc[1] : mc[0], f.x, f.y - 4, f.z, hsh(seed) * 3); if (hi || st.mtnSnow) MM.pyramid(w * 0.34, hgt * 0.3, w * 0.27, mc[2], f.x, f.y - 4 + hgt * 0.7, f.z, hsh(seed) * 3); } }      // neve girata come la montagna (prima girata a 0 sporgeva dai fianchi)
       grp.add(MM.mesh(this.matM || this.matV));
     }
     if (st.skirt) { const S2 = new M.Merger(); for (const side of [-1, 1]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 6) { const f = P.frame(d, side * W), y = f.y + terrainH(d, side * W, st.amp, st.quant); rr.push([[f.x, y, f.z], [f.x, y - 7, f.z]]); cc.push([new THREE.Color(0x73a047), new THREE.Color(Math.floor(d / 6) % 2 ? 0x8a5a3a : 0x7a4e32)]); } S2.strip(rr, cc); } grp.add(S2.mesh(this.matV)); }
@@ -504,7 +505,6 @@ void main(){
     else if (m.type === 'bike') { const bk = G.BIKES[m.k % G.BIKES.length]; g = st.sprite ? M.sprite(S.bikeNpc(m.sh, bk.frame), 1.2, 2.4) : M.bikerMesh({ shirt: new THREE.Color(m.sh), jersey2: 0xffffff, shorts: 0x1a1a28, helmet: 0xf4f1ff, skin: 0xf0b890, frame: bk.frame, accent: bk.accent, deep: bk.deep, scale: 1 }); }
     else if (m.type === 'tractor') g = st.sprite ? M.sprite(S.tractor, 3.4, 2.4) : M.tractorMesh();
     else g = st.sprite ? M.sprite(S.ped(m.sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(m.sh), m.dog);
-    m.yawMax = m.body ? Math.min(0.5, 1 / m.hl) : 0.5;      // un camion o un autobus lungo non si gira di traverso come un'auto: il muso esce dalla sua corsia al più di ~1 m, come per le auto
     g.visible = false; this._prep(g); this.actors.add(g); o = { g, honk: null }; this.movObj.set(m, o); return o;
   }
   _updateMovers() {
@@ -528,7 +528,8 @@ void main(){
         u.lean.rotation.z = m.stand ? Math.sin(m.phase) * 0.1 : 0; u.torso.rotation.x = m.tuck ? 0.95 : m.stand ? 0.35 : 0.55; u.torso.position.set(0, m.stand ? 1.12 : 0.95, m.stand ? -0.02 : -0.15);
       }
       // la direzione del muso segue lo spostamento di lato (sorpassi, rientri) invece di scivolare dritta
-      if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * clamp(m.hd || 0, -m.yawMax, m.yawMax); const sw = m.phase != null ? Math.sin(m.phase) : m.type === 'bike' || m.type === 'tractor' ? 0 : Math.sin(V.time * 6 + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
+      if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * G.drawYaw(m);      // muso girato: al più yawMax e senza spigoli fuori strada (scene.js drawYaw)
+                        const sw = m.phase != null ? Math.sin(m.phase) : m.type === 'bike' || m.type === 'tractor' ? 0 : Math.sin(V.time * 6 + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
       else if (m.type === 'ped') g.position.y += Math.abs(Math.sin(V.time * 6 + m.k)) * 0.05;
       if (m.honkUntil > V.time) { if (!ob.honk) { ob.honk = M.bubbleSprite('BEEP!', '#ffd24a'); ob.honk.position.set(0, m.body ? M.VEHICLE_DIM[m.body][2] + 1.2 : 2.9, 0); g.add(ob.honk); } } else if (ob.honk) { this._killBubble(ob.honk); ob.honk = null; }
     }
