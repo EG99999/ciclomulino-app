@@ -3,7 +3,7 @@
 // Sincronizzazione tra PC con lo stesso account Microsoft: impostazioni, storico delle sedute e percorsi importati.
 // Vive nella cartella dell'app su OneDrive (Apps/Open Trainer): impostazioni.json, storico.json, percorsi/*.json.
 // Tutto ciò che arriva da OneDrive è trattato come NON fidato (come un file importato): controllato campo per campo.
-import { sanitizeSettings, settingsPayload } from './settings.js';
+import { settingsPayload, remoteSettings } from './settings.js';
 import { mergeHistory, loadHistory, saveHistory } from './history.js';
 
 export const MOD_KEY = 'ciclomulino.syncmod', MAX_ROUTES = 6, MAX_ROUTE_BYTES = 3_000_000;
@@ -37,7 +37,7 @@ export class StateSync {
     if (valid && (rMod > lMod || !m.joined)) {
       if (this.busy()) return;                                       // durante una seduta non cambio niente: lo faccio alla prossima sincronizzazione
       // anche dal cloud non entrano mai le impostazioni proprie del PC (Client ID, cartella…)
-      this.applyRemote(sanitizeSettings(settingsPayload(remote.settings), S)); m.settings = rMod; m.joined = true; this.setMeta(m); out.settings = 'scaricate';
+      this.applyRemote(remoteSettings(remote.settings, S)); m.settings = rMod; m.joined = true; this.setMeta(m); out.settings = 'scaricate';
     } else if (!valid || lMod > rMod) {
       const mod = lMod || this.now();
       await this.cloud.writeJson('impostazioni.json', { v: 1, mod, settings: settingsPayload(S) }); m.settings = mod; m.joined = true; this.setMeta(m); out.settings = 'caricate';

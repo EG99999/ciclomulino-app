@@ -38,6 +38,7 @@ const store = {
 
 const shim = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
 const S = loadSettings(shim);
+if (migrateSettings(S)) saveSettings(shim, S);      // v27: una volta sola lo stile Realistico (prima di syncSig: non conta come modifica da caricare su OneDrive)
 let syncSig = JSON.stringify(settingsPayload(S)), syncTimer = 0, syncBusy = false;
 /** salva le impostazioni; se è cambiato qualcosa che si sincronizza, segna l'ora della modifica e programma la sincronizzazione con OneDrive */
 const saveS = () => {
@@ -57,7 +58,6 @@ const A = {
   real: { csc: null, cscAt: -1e9, ftms: null, ftmsAt: -1e9 },   // velocità reale: dai giri ruota (CSC) o dall'FTMS del trainer
   wheel: new WheelSpeed(), cc: new CycloTracker(), ccPage: 0, ccSig: '', game: null
 };
-if (migrateSettings(S)) saveS();      // v27: una volta sola lo stile Realistico (dopo A: saveS lo usa per la sincronizzazione)
 /** km/h reali dal trainer: prima i giri ruota × circonferenza, altrimenti la velocità che manda l'FTMS; null se non arriva niente */
 function realKmh() {
   const now = performance.now(), r = A.real;
