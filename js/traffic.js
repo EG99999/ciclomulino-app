@@ -189,7 +189,9 @@ function keepPassing(a, boxes, L, vPass, ctx) {
   const lp = leaderOf(a, boxes, L, a.xp, 40, chain);
   if (lp && lp.b.dir !== -a.dir && lp.vL < vPass - 0.4) {
     const ext = [...chain, lp.b], xe = passX(a, ext);
-    if (a.dir * xe >= a.hw - RH + 0.2 && (ext.every(b => b.obst) || !ctx.noPass(a, xe)) && passClear(a, ext, xe, boxes, L, vPass, true)) {
+    // allargando la manovra si guarda anche chi è accanto o arriva da dietro sulla fascia nuova (5 dic 2026: un'auto che aggirava un cantiere allargava
+    // il sorpasso fin nella corsia opposta e si spostava davanti al ciclista che la stava già superando)
+    if (a.dir * xe >= a.hw - RH + 0.2 && (ext.every(b => b.obst) || !ctx.noPass(a, xe)) && passClear(a, ext, xe, boxes, L, vPass, false)) {
       chain.push(lp.b); chain.sort((p, q) => wrapD(p.s - a.s, L) * a.dir - wrapD(q.s - a.s, L) * a.dir); a.xp = xe;
       return keepPassing.call(null, a, boxes, L, vPass, ctx);
     }

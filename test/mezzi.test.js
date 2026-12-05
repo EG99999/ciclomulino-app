@@ -55,19 +55,25 @@ test('mix italiano sulla strada; incroci, rotonde e immissioni con auto corte', 
   const road = G.movers.filter(m => m.type === 'car' && !m.ramp), by = {};
   for (const m of road) { by[m.body] = (by[m.body] || 0) + 1; assert.equal(m.hl, BODY[m.body].hl); assert.equal(m.hw, BODY[m.body].hw); }
   for (const b of Object.keys(BODY)) assert.ok(by[b] >= 2, b + ': ' + (by[b] || 0) + ' sulla strada ' + JSON.stringify(by));
-  assert.equal(by.bus, 4, 'quattro autobus (due per senso)');
+  assert.equal(road.filter(m => m.body === 'bus' && !m.coach).length, 4, 'quattro autobus di città (due per senso)');
+  const coach = road.filter(m => m.coach); assert.equal(coach.length, 2, 'due corriere (una per senso)'); assert.deepEqual(coach.map(m => m.dir).sort(), [-1, 1]);
+  for (const m of coach) { assert.equal(m.body, 'bus'); assert.equal(m.col, '#2c5d9e', 'corriera blu, non arancione'); }
   for (let k = 0; k < 400; k++) { const B = BODY[G.shortBodyOf(k)]; assert.ok(B.hl <= 2.1 && B.hw <= 1.05, 'auto corta: ' + G.shortBodyOf(k)); }
   for (const m of G.movers.filter(m => m.ramp)) assert.ok(m.hl <= 2.1 && m.hw <= 1.05, 'auto dell\'immissione corta');
 });
 
-test('autobus solo in paese: con la campagna bloccata non ce n\'è nessuno, col paese bloccato ci sono', () => {
-  const V = G.V, buses = G.movers.filter(m => m.body === 'bus');
-  const run = (theme, sec) => {
+test('autobus solo in paese, corriere anche fuori (non in montagna): compaiono col tema giusto', () => {
+  const V = G.V, buses = G.movers.filter(m => m.body === 'bus' && !m.coach), coaches = G.movers.filter(m => m.coach);
+  const run = (theme, sec, list) => {
     Object.assign(V, { dist: 0, lat: V.rest, latT: V.rest, latV: 0, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 9, vSolo: 9, events: [], theme });
     let on = 0;
-    for (let t = 0; t < sec; t += 1 / 30) { V.time += 1 / 30; V.speed = Math.min(9, V.capV); V.dist += V.speed / 30; G.updateWorld(1 / 30); G.drainEvents(); on = Math.max(on, buses.filter(b => b.active).length); }
+    for (let t = 0; t < sec; t += 1 / 30) { V.time += 1 / 30; V.speed = Math.min(9, V.capV); V.dist += V.speed / 30; G.updateWorld(1 / 30); G.drainEvents(); on = Math.max(on, list.filter(b => b.active).length); }
     return on;
   };
-  assert.equal(run('country', 40), 0, 'in campagna niente autobus');
-  assert.ok(run('city', 40) >= 2, 'in paese gli autobus ci sono');
+  assert.equal(run('country', 40, buses), 0, 'in campagna niente autobus di città');
+  assert.ok(run('city', 40, buses) >= 2, 'in paese gli autobus ci sono');
+  assert.ok(run('country', 40, coaches) >= 1, 'in campagna la corriera c\'è');
+  assert.ok(run('hills', 40, coaches) >= 1, 'in collina la corriera c\'è');
+  run('mountains', 60, coaches);
+  assert.equal(coaches.filter(b => b.active).length, 0, 'in montagna niente corriere (spariscono fuori vista)');
 });

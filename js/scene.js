@@ -246,7 +246,7 @@ const JKIND = ['light', 'stop', 'yield', 'light', 'stop'];
 const BODY_MIX = [['utilitaria', 0.27], ['berlina', 0.19], ['sw', 0.18], ['furgone', 0.14], ['camion', 0.1], ['moto', 0.12]];
 const VCOL = { auto: ['#ecebe6', '#ecebe6', '#b8bcc2', '#6a6e75', '#24272c', '#2d4473', '#a8282c', '#7b9cbc', '#3d5a40', '#d6ccb6'],
   furgone: ['#f1f0ec', '#f1f0ec', '#f1f0ec', '#c3c7cc', '#2d4473', '#a8282c'], camion: ['#f1f0ec', '#b0282a', '#24467e', '#e0e0dc', '#2f6b45'],
-  bus: ['#e7772d'], moto: ['#c4282c', '#1d1f24', '#2c55a0', '#e8e8e8', '#e2b23a'] };
+  bus: ['#e7772d'], corriera: ['#2c5d9e'], moto: ['#c4282c', '#1d1f24', '#2c55a0', '#e8e8e8', '#e2b23a'] };
 export function bodyOf(k) { let r = hsh(k * 29 + 356); for (const [b, w] of BODY_MIX) if ((r -= w) < 0) return b; return 'berlina'; }
 export function vColOf(body, k) { const l = VCOL[body] || VCOL.auto; return l[Math.floor(hsh(k * 11 + 3) * l.length)]; }
 /** auto di incroci, rotonde e immissioni: corte (la loro scatola è quella di una berlina, 4,2 × 2,1 m) */
@@ -273,10 +273,11 @@ function buildWorld() {
     a.x = a.xT = dir * (HOME[type] + a.xo); a.th = envAt(a.s); a.vel = 0; a.lane = a.x / RH; movers.push(a); return a;
   };
   // mezzi a motore (patch «mondo», scelta di Elia): mix italiano senza marchi; autobus solo in paese (TCTX.active), trattori solo in campagna
-  const vehicle = (dir, s, k, body) => { const b = body || bodyOf(k); return agent('car', dir, s, k, { body: b, col: vColOf(b, k), active: b !== 'bus' }); }      // l'autobus parte spento: compare in paese dove non si vede
+  const vehicle = (dir, s, k, body, o = {}) => { const b = body || bodyOf(k); return agent('car', dir, s, k, { body: b, col: vColOf(o.coach ? 'corriera' : b, k), active: b !== 'bus', ...o }); }      // l'autobus parte spento: compare dove non si vede
   for (let i = 0; i < 12; i++) vehicle(1, pos(i, 12, 1000), 1000 + i);
   for (let i = 0; i < 12; i++) vehicle(-1, pos(i, 12, 2000), 2000 + i);
   for (let i = 0; i < 2; i++) { vehicle(1, pos(i, 2, 5200), 5200 + i, 'bus'); vehicle(-1, pos(i, 2, 5300), 5300 + i, 'bus'); }
+  vehicle(1, pos(0, 1, 5400), 5400, 'bus', { coach: true }); vehicle(-1, pos(0, 1, 5500), 5500, 'bus', { coach: true });      // corriere blu (5 dic 2026, scelta di Elia): poche, anche fuori dai paesi
   // ciclisti: watt diversi (110-240 W, 26-35 km/h in piano), alcuni in gruppetto: stessi watt, in fila a ruota (si danno la scia)
   const bikes = (dir, n, seed, groupsAt) => { for (let i = 0; i < n; i++) { const s0 = pos(i, n, seed), size = groupsAt[i] || 1, grp = size > 1 ? seed + i : 0, P = grp ? 175 + 50 * hsh(seed + i) : 110 + 130 * hsh(seed + i * 7);
     for (let j = 0; j < size; j++) { const k = seed + i * 10 + j; agent('bike', dir, s0 - dir * j * 2.4, k, { P, grp, xo: (hsh(k + 1) - 0.5) * 0.2, standG: 5 + 3 * hsh(k + 2), cad0: 82 + 12 * hsh(k + 3) }); } } };
@@ -723,9 +724,9 @@ const TCTX = {
     if (a.ramp) return a.ramp.st === 'free' && !hiddenAt(a.s);
     if (hiddenAt(a.s)) return false;
     if (a.type === 'tractor' && envRel(wrapD(a.s - V.dist)) !== 'country') return false;
-    if (a.body === 'bus') {                           // autobus di città: compare solo in paese e sparisce solo fuori paese, sempre dove non si vede
-      const rel = wrapD(a.s - V.dist), seen = rel > -40 && rel < 260, town = envRel(rel) === 'city';
-      if (a.active ? !town && !seen : !town || seen) return false;
+    if (a.body === 'bus') {                           // autobus di città solo in paese, corriera ovunque tranne in montagna: compaiono e spariscono sempre dove non si vede
+      const rel = wrapD(a.s - V.dist), seen = rel > -40 && rel < 260, env = envRel(rel), ok = a.coach ? env !== 'mountains' : env === 'city';
+      if (a.active ? !ok && !seen : !ok || seen) return false;
     }
     if (!a.active) {                                   // ricompare solo dove c'è posto (mai dentro un altro o addosso al ciclista)
       const hx = a.dir * (HOME[a.type] + (a.xo || 0));
