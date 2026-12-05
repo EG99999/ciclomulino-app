@@ -82,6 +82,8 @@ test('allenamento: il semaforo si fa trovare verde e nessuna auto laterale è in
 });
 test('semaforo rosso per le auto laterali: si accodano ferme alla linea, al verde ripartono', () => {
   const jn = J('light'), saved = saveCars(), V = G.V, LINE = -1.55, dt = 1 / 30;
+  clearRoad(jn.zc);                                      // strada principale libera: qui il verde arriva di colpo (senza giallo) e un camion che non riesce a fermarsi
+                                                         // passerebbe col rosso tenendo occupato l'incrocio (5 dic 2026: con i mezzi pesanti il test dipendeva da chi passava)
   for (const c of G.crossers) Object.assign(c, { wait: 999 });
   for (const c of carsOf(jn)) Object.assign(c, { wait: 0, stopped: false, sw: 0, u: -c.d * (c.lead ? 8 : 5.5) });
   Object.assign(V, { dist: jn.zc - 400, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: false, auto: false, traffic: true, hazards: false, time: 0, speed: 0, events: [] }); V._ld = null;
@@ -203,7 +205,8 @@ test("rotonda: le auto girano in senso antiorario sulla corsia esterna attorno a
 });
 test("rotonda, allenamento: chi gira aspetta il ciclista prima di entrare nelle corsie della strada (non in mezzo), poi riparte", () => {
   const f = F1("round"), sv = saveAutos(), V = G.V, c = autosOf(f)[0], other = autosOf(f)[1];
-  c.phi = -2.6; other.phi = 1.6;       // prima delle corsie contromano: da lì in poi la rotonda attraversa tutta la strada fino a destra del ciclista
+  c.phi = -2.75; other.phi = 1.6;      // prima delle corsie contromano: da lì in poi la rotonda attraversa tutta la strada fino a destra del ciclista
+                                        // (dal 5 dic 2026 la corsia contromano è larga quanto l'autobus e comincia a -2,68: prima era -2,58 e si partiva da -2,6)
   Object.assign(V, { dist: f.zc - 60, lat: 0.5, latT: 0.5, jump: 0, jumpT: -1, inv: 0, running: true, auto: true, traffic: true, hazards: false, time: 0, speed: 8, events: [] }); V._ld = null;
   let held = 0, overlaps = 0; const dt = 1 / 60;
   for (let t = 0; t < 3; t += dt) { V.time += dt; V.dist += 8 * dt; G.updateWorld(dt); G.drainEvents(); if (c.phi < -2.38) held++; }
