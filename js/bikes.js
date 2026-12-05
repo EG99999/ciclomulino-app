@@ -28,6 +28,11 @@ export const RIM_ORDER = [0, 3, 1, 2];
 export const GROUPS = { sram: 'SRAM', shimano: 'Shimano', campagnolo: 'Campagnolo' };
 export const GROUP_COLORS = { nero: ['Nero', '#1a1a1e', '#3a3a40'], grigio: ['Grigio scuro', '#45474d', '#8a8d94'], argento: ['Argento', '#a9adb4', '#d9dce1'] };
 export const TYRES = { nero: 'Fianco nero', marrone: 'Fianco marrone (para)' };
+/** tipo di gomma (v30, scelte di Elia del 5 dic): rotolamento rispetto al tubeless della sua Propel (camera −0,2 km/h, tubolare −0,1 a 250 W in pianura)
+ *  e forature nel gioco (js/flat.js) */
+export const TYRE_TYPES = { tubeless: { name: 'Tubeless (con lattice)', crr: 1 }, camera: { name: 'Camera d’aria', crr: 1.1 }, tubolare: { name: 'Tubolare', crr: 1.05 } };
+export const TYRE_ORDER = ['tubeless', 'camera', 'tubolare'];
+const tyreOf = v => TYRE_TYPES[v] ? v : null;
 
 /* Catalogo: STESSO ordine e stessi id di prima (V.bike è un indice, i ciclisti in strada scelgono con k % lunghezza); le 5 endurance in fondo.
    d = dettagli del modello che cambiano la famiglia (extra: isoHole = foro nel piantone, vstem = attacco a V, deflector = aletta davanti allo
@@ -59,11 +64,11 @@ export const BIKES = [
   { id: 'synapse', name: 'Cannondale Synapse', frame: '#d4d0c0', accent: '#2a2a30', deep: 0, fam: 'endurance', group: 'shimano', d: { stay: 0.58 } }
 ];
 /** componenti di catalogo quando la bici non dice altro */
-const COMP = { groupColor: 'nero', saddle: '#16161a', tape: '#16161a', tyre: 'nero', bottles: 2, bottleColor: '#f2f2f4', computer: true, fade: '', pump: false, bag: false };
+const COMP = { groupColor: 'nero', saddle: '#16161a', tape: '#16161a', tyre: 'nero', tyreType: 'camera', bottles: 2, bottleColor: '#f2f2f4', computer: true, fade: '', pump: false, bag: false };
 /** «La mia bici» di serie = la Propel 2023 di Elia (risposte e foto del 5 dic): rosso acceso uguale su tutto il telaio (niente sfumatura),
  *  attacco nero separato con la piega tonda, ruote a profilo medio nere con le scritte grigie, SRAM Rival AXS nero con guarnitura Quarq, sella e
  *  nastro neri, due borracce nere, ciclocomputer sull'attacco, mini pompa sotto l'orizzontale e borsetta sottosella */
-export const MY_DEFAULT = { base: 'propel', frame: '#e80a08', fade: '', accent: '#8a8d94', wheels: 3, cockpit: 'semi', group: 'sram', groupColor: 'nero', saddle: '#141416', tape: '#141416', tyre: 'nero', bottles: 2, bottleColor: '#141416', computer: true, pump: true, bag: true };
+export const MY_DEFAULT = { base: 'propel', frame: '#e80a08', fade: '', accent: '#8a8d94', wheels: 3, cockpit: 'semi', group: 'sram', groupColor: 'nero', saddle: '#141416', tape: '#141416', tyre: 'nero', tyreType: 'tubeless', bottles: 2, bottleColor: '#141416', computer: true, pump: true, bag: true };
 export const COCKPITS = { auto: 'Come il modello', int: 'Integrato (un pezzo solo)', semi: 'Attacco e piega', classic: 'Classico tondo' };
 export const MINE = 'mine', MINE_NAME = 'La mia bici';
 
@@ -77,15 +82,18 @@ export function resolveBike(id, bc = {}, my = MY_DEFAULT) {
     const m = { ...MY_DEFAULT, ...(my || {}) }, base = BIKES.find(x => x.id === m.base) || BIKES[0];
     return { id: MINE, name: MINE_NAME, baseId: base.id, baseName: base.name, frame: m.frame || base.frame, fade: m.fade || '', accent: m.accent || base.accent, deep: rimOf(m.wheels),
       group: GROUPS[m.group] ? m.group : 'sram', groupColor: GROUP_COLORS[m.groupColor] ? m.groupColor : 'nero', saddle: m.saddle || COMP.saddle, tape: m.tape || COMP.tape,
-      tyre: TYRES[m.tyre] ? m.tyre : 'nero', bottles: Math.max(0, Math.min(2, Math.round(+m.bottles || 0))), bottleColor: m.bottleColor || COMP.bottleColor, computer: m.computer !== false,
+      tyre: TYRES[m.tyre] ? m.tyre : 'nero', tyreType: tyreOf(m.tyreType) || MY_DEFAULT.tyreType, bottles: Math.max(0, Math.min(2, Math.round(+m.bottles || 0))), bottleColor: m.bottleColor || COMP.bottleColor, computer: m.computer !== false,
       pump: !!m.pump, bag: !!m.bag, shape: { ...shapeOf(base), ...(COCKPITS[m.cockpit] && m.cockpit !== 'auto' ? { cockpit: m.cockpit } : {}) } };
   }
   const b = BIKES.find(x => x.id === id) || BIKES[0], c = bc || {};
   return { ...COMP, ...b, baseId: b.id, baseName: b.name, groupColor: b.groupColor || COMP.groupColor, frame: c.frame || b.frame, fade: c.frame ? '' : (b.fade || ''), accent: c.accent || b.accent,
-    deep: c.deep >= 0 && RIMS[c.deep] ? +c.deep : b.deep, shape: shapeOf(b) };
+    deep: c.deep >= 0 && RIMS[c.deep] ? +c.deep : b.deep, tyreType: tyreOf(c.tyreType) || COMP.tyreType, shape: shapeOf(b) };
 }
-/** prestazioni della bici: fattore sul CdA (aria) e kg in più; la Propel di Elia con le ruote medie = { cda: 1, dm: 0 } esatti (velocità di prima) */
-export function perfOf(spec) { const F = FAMILIES[spec && spec.shape ? spec.shape.fam : 'aero'] || FAMILIES.aero, R = RIMS[spec ? spec.deep : 3] || RIMS[3]; return { cda: F.perf.cda * R.cda, dm: F.perf.dm + R.dm }; }
+/** prestazioni della bici: fattore sul CdA (aria), kg in più e fattore sul rotolamento (gomme); la Propel di Elia con le ruote medie e i tubeless = { cda: 1, dm: 0, crr: 1 } esatti (velocità di prima) */
+export function perfOf(spec) {
+  const F = FAMILIES[spec && spec.shape ? spec.shape.fam : 'aero'] || FAMILIES.aero, R = RIMS[spec ? spec.deep : 3] || RIMS[3], T = TYRE_TYPES[spec && spec.tyreType] || TYRE_TYPES.tubeless;
+  return { cda: F.perf.cda * R.cda, dm: F.perf.dm + R.dm, crr: T.crr };
+}
 /** differenza di velocità (km/h) rispetto alla Propel di Elia: in pianura a 250 W e al 7% a 300 W (per la scheda Bici) */
 export function perfDelta(spec) {
   const p = perfOf(spec), k = v => v * 3.6;

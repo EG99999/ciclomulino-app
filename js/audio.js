@@ -120,6 +120,16 @@ export const whoosh = () => play('whoosh', { g: 0.35, fade: 0.02 }) || noise({ d
 export const thud = () => play(Math.random() < 0.5 ? 'colpo-1' : 'colpo-2', { g: 0.5, dur: 1.1, fade: 0.04 }) || (tone({ f: 120, f2: 40, d: 0.25, type: 'sine', g: 0.2 }), noise({ d: 0.15, f: 400, g: 0.12 }));
 export const land = () => play('atterraggio', { g: 0.35, off: 0.3, dur: 0.5, fade: 0.02 }) || tone({ f: 160, f2: 70, d: 0.12, type: 'sine', g: 0.1 });
 export const chirp = (pan = 0) => play('uccello-' + (1 + Math.floor(Math.random() * 3)), { g: 0.3, pan, fade: 0.08 }) || (tone({ f: 2600, f2: 3600, d: 0.08, type: 'sine', g: 0.025, pan }), tone({ f: 3400, f2: 2800, d: 0.09, type: 'sine', g: 0.025, at: 0.11, pan }));
+/* ---------- forature (v30): sibilo dell'aria che esce, clic del passo giusto, bzz del tasto sbagliato ---------- */
+export function hiss(d = 1.4) {
+  if (!AUDIO.on || AUDIO.fast || !ensure()) return;
+  const t0 = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  const fl = ctx.createBiquadFilter(); fl.type = 'highpass'; fl.frequency.setValueAtTime(5200, t0); fl.frequency.exponentialRampToValueAtTime(2400, t0 + d);
+  const a = ctx.createGain(); a.gain.setValueAtTime(0.0001, t0); a.gain.exponentialRampToValueAtTime(0.18, t0 + 0.03); a.gain.setValueAtTime(0.18, t0 + d * 0.3); a.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+  s.connect(fl); fl.connect(a); a.connect(master); s.start(t0, Math.random()); s.stop(t0 + d + 0.02);
+}
+export const click = () => { tone({ f: 1900, d: 0.04, type: 'square', g: 0.04 }); noise({ d: 0.03, f: 3000, g: 0.06, type: 'highpass' }); };
+export const buzz = () => { tone({ f: 110, d: 0.3, type: 'sawtooth', g: 0.07 }); tone({ f: 116, d: 0.3, type: 'sawtooth', g: 0.05 }); };
 export const cheer = () => play('applauso', { g: 0.45, dur: 6.5, fade: 0.6 }) || noise({ d: 1.2, f: 1800, g: 0.07, type: 'bandpass' });
 /** un'auto ti supera: parte poco prima del suo punto più rumoroso e si allontana */
 export function passBy(pan = 0) {

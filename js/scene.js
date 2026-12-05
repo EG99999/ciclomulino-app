@@ -16,7 +16,7 @@ export const V = {
   env: 'country', gesture: null, bubble: null,
   // lat: posizione laterale (x = lat·0,7·3,8 m a destra della mezzeria). Dal 4 dic 2026 il ciclista sta a circa 1 m dal bordo (2,8 m: lat 1,05)
   // hop: salto in metri (vero, 20 cm); jump: lo stesso in pixel per il disegno 2D. capV: frenata virtuale (m/s, Infinity = libero); draft: scia (0…0,3)
-  lat: 1.05, latT: 1.05, latV: 0, rest: 1.05, inv: 0, auto: true, jump: 0, hop: 0, jumpT: -1, shake: 0, hitT: 0, events: [], bike: 0, capV: Infinity, draft: 0,
+  lat: 1.05, latT: 1.05, latV: 0, rest: 1.05, inv: 0, auto: true, jump: 0, hop: 0, jumpT: -1, shake: 0, hitT: 0, events: [], bike: 0, safe: false, flat: null, footDown: false, capV: Infinity, draft: 0,
   kit: { jersey: '#ff7a1a', jersey2: '#ffd070', pattern: 'zip', shorts: '#1a1a28', helmet: '#f4f1ff', skin: '#f0b890', emblem: '', emblemColor: '#ffffff', text: '', img: null },
   bikeC: null, traffic: true, hazards: true, gestures: true, clearAt: null, _ld: null
 };
@@ -883,7 +883,8 @@ export function updateWorld(dt) {
   V.jump = V.hop * 40;                                                          // in pixel per il disegno 2D (il ciclista è alto circa 72 px)
   if (V.hitT > 0) V.hitT -= dt;
   if (V.inv > 0) V.inv -= dt;
-  const R = V.lat * 0.7, hit = what => { if (V.inv > 0) return; V.events.push({ type: 'hit', what }); V.hitT = 0.5; V.shake = 0.4; V.inv = 1.2; };
+  const R = V.lat * 0.7, hit = what => { if (V.inv > 0 || V.safe) return;      // V.safe: fermo a cambiare la gomma (v30), il traffico passa
+    V.events.push({ type: 'hit', what }); V.hitT = 0.5; V.shake = 0.4; V.inv = 1.2; };
   for (const h of hazards) {
     if (!V.hazards || hiddenAt(h.z)) { h.prev = 999; continue; }
     const dz = (((h.z - V.dist) % TRACK) + TRACK) % TRACK, sd = dz > TRACK / 2 ? dz - TRACK : dz;
@@ -1191,6 +1192,7 @@ function paintRider() {
   // ruota posteriore + telaio + sella
   const rimW = bk.deep === 2 ? 8 : bk.deep === 1 ? 6 : bk.deep === 3 ? 5 : 4; r(cx - rimW / 2, b - 17, rimW, 17, '#15131f'); if (bk.tyre === 'marrone') { r(cx - rimW / 2 - 1, b - 5, 1, 5, '#c08a50'); r(cx + rimW / 2, b - 5, 1, 5, '#c08a50'); }     // v29: copertoni col fianco marrone r(cx - rimW / 2, b - 17, 1, 17, bk.accent); r(cx - 1, b - 17, 1, 17, '#4a4a60');
   for (let i = 0; i < 4; i++) if ((Math.floor(V.phase * 3) + i) % 2) r(cx, b - 16 + i * 4, 1, 1, '#9a9ab0');
+  if (V.flat === 'rear') { r(cx - rimW / 2 - 2, b - 3, rimW + 4, 3, '#15131f'); r(cx - rimW / 2 - 1, b - 5, rimW + 2, 2, '#15131f'); }     // v30: gomma dietro a terra, schiacciata e larga
   r(cx - 1, b - 30, 2, 14, bk.frame); r(cx - 4, b - 17, 1, 8, bk.frame); r(cx + 3, b - 17, 1, 8, bk.frame); r(cx - 3, b - 18, 6, 1, bk.accent); r(cx - 4, b - 30 + bob - lift * .3, 8, 2, bk.saddle || '#111'); if (bk.bag) r(cx - 2, b - 28 + bob - lift * .3, 4, 3, '#1d1d21');     // sella del colore scelto e borsetta
   r(cx - 1, b - 22, 2, 2, (Math.floor(V.time * 3) % 2) ? '#ff3030' : '#701010');   // fanalino
   // gambe

@@ -24,7 +24,7 @@ test('«La mia bici» di serie = la Propel rossa di Elia con le ruote medie: pre
   const sp = resolveBike(MINE);
   assert.equal(sp.baseId, 'propel'); assert.equal(sp.frame, '#e80a08'); assert.equal(sp.fade, ''); assert.equal(sp.deep, 3); assert.equal(sp.group, 'sram');
   assert.equal(sp.bottles, 2); assert.equal(sp.bottleColor, '#141416'); assert.ok(sp.pump && sp.bag && sp.computer);
-  assert.deepEqual(perfOf(sp), { cda: 1, dm: 0 });
+  assert.deepEqual(perfOf(sp), { cda: 1, dm: 0, crr: 1 });
   setBikePerf(perfOf(sp));
   for (const w of [0, 80, 150, 250, 400, 900]) for (const g of [-12, -4, 0, 2, 6, 12]) for (const k of [0.7, 1])
     assert.equal(riderSpeed(w, g, k), speedFor(w, g, k), `${w} W al ${g}% (scia ${k}): velocità identica`);

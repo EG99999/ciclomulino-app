@@ -164,3 +164,20 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 @media(max-width:1000px){.hudl .nxcard,.hudl .pgcard{display:none} .cluster{grid-template-columns:1fr 1.4fr 1fr 1fr}}
 @media(max-width:760px){.hudl{width:44vw;top:8px} .hudl .tile .s{display:none} .wkp{width:calc(100vw - 24px);top:auto;bottom:228px} .side{display:none} .cluster{bottom:128px;grid-template-columns:1fr 1fr;max-height:none} .goz{top:34%} .coach{top:130px}}
 .wkt{white-space:nowrap;font-size:clamp(16px,2.3vw,30px)}
+/* cambio gomma nel gioco (v30): pannello sopra la strada ferma, comandi in fila, risultato */
+.flat{position:absolute;left:50%;top:clamp(110px,20vh,190px);transform:translateX(-50%);width:min(560px,92vw);background:rgb(20,16,44);border:4px solid var(--acc);padding:10px 12px;z-index:6;display:grid;gap:8px;box-shadow:0 6px 0 rgba(0,0,0,.35)}
+.flat[hidden],.flat [hidden]{display:none}
+.flat.ok{border-color:var(--ok)} .flat.err{border-color:var(--bad);animation:flShake .35s}
+@keyframes flShake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(calc(-50% - 6px))}75%{transform:translateX(calc(-50% + 6px))}}
+@media (prefers-reduced-motion:reduce){.flat.err{animation:none}.fl-bar i{transition:none}}
+.fl-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap} .fl-h b{font-family:var(--px);font-size:12px;color:var(--bad);font-weight:400} .fl-w{color:var(--mute)} .fl-t{margin-left:auto;font-family:var(--px);font-size:11px;color:var(--ink)}
+.fl-now{display:flex;gap:12px;align-items:center} .fl-now canvas{width:80px;height:56px;flex:none;image-rendering:pixelated;background:#0d0a22;border:2px solid var(--line)}
+.flat kbd{display:inline-grid;place-items:center;min-width:52px;height:52px;padding:0 8px;flex:none;background:var(--panel2);border:3px solid var(--acc);color:var(--acc);font-family:var(--px);font-size:20px;line-height:1}
+.flat kbd.wide{font-size:11px}
+.fl-x{font-size:27px;color:var(--ink);line-height:1.1}
+.fl-next{margin:0;padding:0;list-style:none;display:grid;gap:4px;color:var(--mute);font-size:19px}
+.fl-next kbd{min-width:30px;height:26px;padding:0 5px;font-size:11px;border-width:2px;color:var(--mute);border-color:var(--line);margin-right:6px;vertical-align:middle} .fl-next kbd.wide{font-size:7px}
+.fl-bar{height:8px;background:#0d0a22;border:2px solid var(--line)} .fl-bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .15s}
+.fl-res{display:grid;gap:6px;font-size:20px} .fl-big{font-family:var(--px);font-size:12px;color:var(--ok);line-height:1.5} .fl-big b{color:var(--ink);font-weight:400}
+.medal{display:inline-block;font-family:var(--px);font-size:10px;color:#14102c;background:var(--m);padding:5px 8px} .medal.none{background:var(--line);color:var(--mute)}
+.rec{font-family:var(--px);font-size:9px;color:var(--acc);margin-left:8px} .fl-lim{color:var(--mute);font-size:17px}

@@ -111,7 +111,7 @@ export class Session {
    * Restituisce il setpoint (W) da mandare al trainer.
    */
   update(dt, input) {
-    const { power = 0, hr = null, connected = true, grade = null, draft = 0, capV = Infinity } = input;      // draft: scia (0…0,3); capV: frenata virtuale dietro a chi non si può superare (m/s)
+    const { power = 0, hr = null, connected = true, grade = null, draft = 0, capV = Infinity, noAutoPause = false } = input;      // draft: scia (0…0,3); capV: frenata virtuale dietro a chi non si può superare (m/s); noAutoPause: fermo voluto (cambio gomma nel gioco, v30)
     // la cadenza può mancare (null/NaN): alcuni trainer non la mandano. In quel caso decidono i watt e la logica ERG sulla cadenza resta ferma
     const cadKnown = Number.isFinite(input.cad), cad = cadKnown ? input.cad : 0;
     if (this.started && !this.done && !connected && !this.paused) this.pause('trainer');
@@ -122,7 +122,7 @@ export class Session {
       // pausa automatica dopo autoPauseSec senza pedalare (cadenza ~0 e watt ~0): l'inerzia dell'omino non allunga l'attesa, in pausa si ferma subito
       const waiting = this.paused && (this.pauseReason === 'auto' || this.pauseReason === 'attesa');
       if (this.paused && this.pauseReason === 'attesa' && this.startedAt != null) this.startedAt += dt * 1000;      // il .FIT comincia quando si parte davvero
-      if (!this.paused) { this.stillT = still ? this.stillT + dt : 0; if (this.stillT >= this.cfg.autoPauseSec) { this.stillT = 0; this.pause('auto'); } }
+      if (!this.paused) { this.stillT = still && !noAutoPause ? this.stillT + dt : 0; if (this.stillT >= this.cfg.autoPauseSec) { this.stillT = 0; this.pause('auto'); } }
       else if (waiting && this.needW) {
         // ERG: pedali libero a carico minimo; l'ERG e il gioco ripartono quando per 3 s di fila tieni almeno l'85% di needW e la media arriva a needW
         const b = this.rBuf, hold = this.cfg.resumeHoldSec; b.push({ dt, p: power });

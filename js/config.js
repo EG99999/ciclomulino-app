@@ -7,10 +7,18 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-05 bici-2';
+export const BUILD = '2026-12-05 forature-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 29;
+export const VERSION = 30;
 export const NOVITA = [
+  { v: 30, data: '2026-12-05', voci: [
+    'Nel gioco (tastiera) le gomme si bucano: nelle buche e a volte a caso, anche se non salti niente. Le buche non tolgono più vite: forano',
+    'Forato: la bici accosta sul bordo e ti fermi, al sicuro (il traffico passa). Poi cambi la gomma premendo i tasti a schermo nell’ordine giusto, frecce e SPAZIO, e vedi anche i due passi dopo',
+    'Tasto sbagliato: +10 s sul tempo del cambio e rifai il passo. Alla fine medaglia d’oro, d’argento o di bronzo e record personale per tipo di gomma e ruota (dietro ci sono anche pignone e catena)',
+    'Scheda Bici: scegli le gomme di ogni bici, camera d’aria (di serie sul catalogo), tubeless con lattice (di serie su «La mia bici») o tubolare. Camera ≈ una foratura ogni 20 min, tubolare ≈ 30, tubeless ≈ 40 e il lattice ne tappa da solo circa metà',
+    'Le gomme cambiano anche la velocità, di poco: rispetto al tubeless la camera perde circa 0,2 km/h a 250 W in pianura, il tubolare 0,1 (anche negli allenamenti). Con «La mia bici» tutto come prima',
+    'A fine partita vedi quante forature hai preso e quanto tempo hai passato a cambiare le gomme'
+  ] },
   { v: 29, data: '2026-12-05', voci: [
     '«La mia bici» in cima all’elenco: la tua Giant Propel rossa con ruote medie, gruppo SRAM nero, due borracce nere, ciclocomputer, pompa e borsetta sottosella',
     'Su «La mia bici» si cambia tutto: forma (modello), colore e sfumatura, scritte, manubrio, ruote, copertoni col fianco marrone, gruppo e colore, sella, nastro, borracce, ciclocomputer, pompa e borsetta',

@@ -482,9 +482,23 @@ export function pedal(u, ph, stand = false) {
     const al = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)), uy = dy / d, uz = dz / d;
     const ky = uy * Math.cos(al) + uz * Math.sin(al), kz = -uy * Math.sin(al) + uz * Math.cos(al);      // direzione della coscia: ruotata verso l'avanti
     const Ky = hy + L1 * ky, Kz = hz + L1 * kz, sy = (hy + dy - Ky) / L2, sz = (hz + dz - Kz) / L2;
-    L.th.position.set(L.sx, hy, hz); L.th.rotation.x = Math.atan2(-kz, -ky);
-    L.sh.position.set(L.sx, Ky, Kz); L.sh.rotation.x = Math.atan2(-sz, -sy);
+    L.th.position.set(L.sx, hy, hz); L.th.rotation.set(Math.atan2(-kz, -ky), 0, 0);      // set intero: footDown usa i quaternioni
+    L.sh.position.set(L.sx, Ky, Kz); L.sh.rotation.set(Math.atan2(-sz, -sy), 0, 0);
   });
+}
+/** piede a terra (v30, fermo per la foratura sul bordo destro): la bici è piegata di `tilt` rad verso destra (-x, lato catena)
+ *  e la gamba destra scende a terra di lato, ginocchio in avanti; l'altra resta sul pedale. Da chiamare dopo pedal(). */
+export const FOOT = { x: -0.36, y: 0.03, dz: 0.12 };
+export function footDown(u, tilt) {
+  const L = u && u.leg2 && u.leg2.find(l => l.sx < 0); if (!L) return;
+  const [hy, hz] = LEG.hipSit, L1 = LEG.th, L2 = LEG.sh, c = Math.cos(tilt), s = Math.sin(tilt);
+  const H = new THREE.Vector3(L.sx, hy, hz), F = new THREE.Vector3(FOOT.x * c + FOOT.y * s, -FOOT.x * s + FOOT.y * c, hz + FOOT.dz);   // piede: da terra al gruppo piegato
+  const D = F.sub(H); let d = D.length(); const dmax = L1 + L2 - 0.005; if (d > dmax) { D.multiplyScalar(dmax / d); d = dmax; }
+  const al = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)), u0 = D.clone().normalize();
+  const ax = new THREE.Vector3().crossVectors(u0, new THREE.Vector3(0, 0, 1)).normalize(), kd = u0.clone().applyAxisAngle(ax, al);   // coscia ruotata verso l'avanti
+  const K = H.clone().addScaledVector(kd, L1), sd = H.clone().add(D).sub(K).normalize(), down = new THREE.Vector3(0, -1, 0);
+  L.th.position.copy(H); L.th.quaternion.setFromUnitVectors(down, kd);
+  L.sh.position.copy(K); L.sh.quaternion.setFromUnitVectors(down, sd);
 }
 /** testo in un fumetto (sprite) */
 export function bubbleSprite(text, color = '#f4f1ff', ink = '#14102c') {

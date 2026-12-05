@@ -4,7 +4,8 @@
 import { drawLogo } from './logo.js';
 import { TYPES, newStep, newRep, toSession, fromBlocks, totalSeconds, check } from './creator.js';
 import { REPO_URL, BUILD, VERSION, NOVITA } from './config.js';
-import { RIMS, RIM_ORDER, GROUPS, GROUP_COLORS, TYRES, COCKPITS, FAMILIES, MINE, MINE_NAME, MY_DEFAULT } from './bikes.js';
+import { RIMS, RIM_ORDER, GROUPS, GROUP_COLORS, TYRES, TYRE_TYPES, TYRE_ORDER, COCKPITS, FAMILIES, MINE, MINE_NAME, MY_DEFAULT } from './bikes.js';
+import { FLAT } from './flat.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -118,7 +119,7 @@ export function createScreens(api) {
       box.innerHTML = `<h2>${selKind === 'ramp' ? 'Ramp test' : 'Test FTP 20 minuti'}</h2><p>${info.text}</p><div class="note">FTP di riferimento: <b>${ftp} W</b> (${api.ftpSource()}).</div><p class="hint">Alla fine ti propongo di salvare la nuova FTP nelle impostazioni; il piano del coach non viene toccato.</p>`;
       nx('AVANTI → COLLEGA', () => show('connect'));
     } else {
-      box.innerHTML = `<h2>Gioco con la tastiera</h2><p>↑ pedala, ↓ frena, ← → sterza, Spazio salta, P pausa, Esc esci.</p><p>Qui tutto vale: auto, ciclisti, trattori, buche e lavori in corso ti fanno perdere una delle 3 vite e riparti dall'ultimo checkpoint (a ogni paese o ogni 2 km). A zero vite è game over. Non serve il trainer: usa il simulatore.</p>`;
+      box.innerHTML = `<h2>Gioco con la tastiera</h2><p>↑ pedala, ↓ frena, ← → sterza, Spazio salta, P pausa, Esc esci.</p><p>Qui tutto vale: auto, ciclisti, trattori e lavori in corso ti fanno perdere una delle 3 vite e riparti dall'ultimo checkpoint (a ogni paese o ogni 2 km). A zero vite è game over.</p><p>Nelle buche, e a volte a caso, buchi una gomma (dipende dalle gomme scelte nella scheda Bici): ti fermi sul bordo e la cambi premendo i tasti a schermo nell'ordine giusto, frecce e Spazio. Un tasto sbagliato costa 10 s. Non serve il trainer: usa il simulatore.</p>`;
       nx('GIOCA', () => api.launch('keys'));
     }
   }
@@ -166,12 +167,12 @@ export function createScreens(api) {
         const ed = mine ? `<h3>Telaio</h3>${fld.sel('myBike.base', 'Forma (modello)', bikes.map(b => [b.id, b.name]))}${fld.col('myBike.frame', 'Colore del telaio')}
           <label class="opt"><input type="checkbox" id="bkFade" ${my.fade ? 'checked' : ''}><span><b>Sfumato</b><br>Il colore passa a un secondo colore verso il dietro.</span></label><div id="bkFadeCol" ${my.fade ? '' : 'hidden'}>${fld.col('myBike.fade', 'Colore della sfumatura')}</div>
           ${fld.col('myBike.accent', 'Scritte e dettagli')}${fld.sel('myBike.cockpit', 'Manubrio', Object.entries(COCKPITS))}
-          <h3>Ruote e componenti</h3>${fld.sel('myBike.wheels', 'Ruote', rimOpts)}${fld.sel('myBike.tyre', 'Copertoni', Object.entries(TYRES))}${fld.sel('myBike.group', 'Gruppo', Object.entries(GROUPS))}${fld.sel('myBike.groupColor', 'Colore del gruppo', Object.entries(GROUP_COLORS).map(([k, v]) => [k, v[0]]))}${fld.col('myBike.saddle', 'Sella')}${fld.col('myBike.tape', 'Nastro del manubrio')}
+          <h3>Ruote e componenti</h3>${fld.sel('myBike.wheels', 'Ruote', rimOpts)}${fld.sel('myBike.tyreType', 'Gomme', TYRE_ORDER.map(k => [k, TYRE_TYPES[k].name]))}${fld.sel('myBike.tyre', 'Fianco dei copertoni', Object.entries(TYRES))}${fld.sel('myBike.group', 'Gruppo', Object.entries(GROUPS))}${fld.sel('myBike.groupColor', 'Colore del gruppo', Object.entries(GROUP_COLORS).map(([k, v]) => [k, v[0]]))}${fld.col('myBike.saddle', 'Sella')}${fld.col('myBike.tape', 'Nastro del manubrio')}
           <h3>Accessori</h3>${fld.sel('myBike.bottles', 'Borracce', [[0, 'Nessuna'], [1, 'Una'], [2, 'Due']])}<div id="bkBotCol" ${+my.bottles > 0 ? '' : 'hidden'}>${fld.col('myBike.bottleColor', 'Colore delle borracce')}</div>
           ${fld.chk('myBike.computer', 'Ciclocomputer sull’attacco', 'In visuale in sella mostra i tuoi dati veri.')}${fld.chk('myBike.pump', 'Pompa sotto l’orizzontale')}${fld.chk('myBike.bag', 'Borsa sottosella')}
           <div class="rowb"><button class="mc small" data-act="myBikeReset">RIMETTI LA MIA PROPEL</button></div>`
-          : `${fld.col('bikeColor.frame', 'Colore telaio')}${fld.col('bikeColor.accent', 'Colore dettagli e ruote')}${fld.sel('bikeColor.deep', 'Ruote', [[-1, 'Quelle originali'], ...rimOpts])}
-          <div class="rowb"><button class="mc small" data-act="bikeReset">COLORI ORIGINALI</button></div><p class="hint">Le bici del catalogo hanno livrea e componenti tipici del modello. Gruppo, sella, nastro, copertoni e accessori si scelgono su «${esc(MINE_NAME)}».</p>`;
+          : `${fld.col('bikeColor.frame', 'Colore telaio')}${fld.col('bikeColor.accent', 'Colore dettagli e ruote')}${fld.sel('bikeColor.deep', 'Ruote', [[-1, 'Quelle originali'], ...rimOpts])}${fld.sel('bikeColor.tyreType', 'Gomme', [['', TYRE_TYPES.camera.name + ' (di serie)'], ['tubeless', TYRE_TYPES.tubeless.name], ['tubolare', TYRE_TYPES.tubolare.name]])}
+          <div class="rowb"><button class="mc small" data-act="bikeReset">COLORI ORIGINALI</button></div><p class="hint">Le bici del catalogo hanno livrea e componenti tipici del modello. Gruppo, sella, nastro, fianco dei copertoni e accessori si scelgono su «${esc(MINE_NAME)}».</p>`;
         const pv = api.bikeView3d() ? `<canvas id="bkView" class="bkview" tabindex="0" aria-label="Anteprima 3D della bici: trascina o usa le frecce per girarla"></canvas><button class="mc small" data-act="bkRider" id="bkRiderBtn">TOGLI IL CICLISTA</button><p class="hint">Trascina per girarla.</p>`
           : `<canvas id="pvRider" width="56" height="72"></canvas>`;
         return `<h2>Bici</h2><div class="split2"><div>${sel}<div class="note" id="bkPerf">${perfHtml()}</div>${ed}<p class="hint">Marche e modelli indicano solo la forma e i colori tipici della livrea: nessun logo ufficiale.</p></div>
@@ -228,7 +229,8 @@ export function createScreens(api) {
   function perfHtml() {
     const sp = api.bikeSpec(), d = api.bikeDelta(), fam = FAMILIES[sp.shape && sp.shape.fam] || FAMILIES.aero, rim = RIMS[sp.deep] || RIMS[3];
     const kmh = x => Math.abs(x) < 0.05 ? 'uguale' : (x > 0 ? '+' : '−') + Math.abs(x).toFixed(1).replace('.', ',') + ' km/h';
-    return `<b>${esc(fam.name)}</b> · ${esc(rim.name.toLowerCase())}<br>Rispetto alla tua Propel: in pianura a 250 W <b>${kmh(d.flat)}</b>, in salita al 7% a 300 W <b>${kmh(d.climb)}</b>. I watt restano i tuoi: cambiano velocità e distanza (anche nel .FIT).`;
+    const ty = TYRE_TYPES[sp.tyreType] ? sp.tyreType : 'camera', seal = FLAT.seal[ty] ? ' (metà le tappa il lattice); ogni buca è una foratura, una su tre la tappa il lattice.' : '; ogni buca è una foratura.';
+    return `<b>${esc(fam.name)}</b> · ${esc(rim.name.toLowerCase())} · ${esc(TYRE_TYPES[ty].name.toLowerCase())}<br>Rispetto alla tua Propel: in pianura a 250 W <b>${kmh(d.flat)}</b>, in salita al 7% a 300 W <b>${kmh(d.climb)}</b>. I watt restano i tuoi: cambiano velocità e distanza (anche nel .FIT).<br>Nel gioco: una foratura a caso ogni ${FLAT.every[ty]} minuti circa${seal}`;
   }
   /** colore più scuro (sfumatura di partenza) */
   const darker = (hex, k = 0.35) => { const n = parseInt(String(hex || '#888888').slice(1), 16) || 0; return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * k).toString(16).padStart(2, '0')).join(''); };
@@ -255,7 +257,7 @@ export function createScreens(api) {
   function act(a) {
     if (a === 'bkRider') { if (bview) { const on = bview.toggleRider(), b = $('bkRiderBtn'); if (b) b.textContent = on ? 'TOGLI IL CICLISTA' : 'METTI IL CICLISTA'; } }
     else if (a === 'myBikeReset') { api.S.myBike = { ...MY_DEFAULT }; apply('myBike'); settings(); }
-    else if (a === 'bikeReset') { Object.assign(api.S.bikeColor, { frame: '', accent: '', deep: -1 }); apply('bikeColor'); settings(); }
+    else if (a === 'bikeReset') { Object.assign(api.S.bikeColor, { frame: '', accent: '', deep: -1, tyreType: '' }); apply('bikeColor'); settings(); }
     else if (a === 'imgDel') { api.S.kit.img = null; apply('kit.img'); settings(); }
     else if (a === 'ccAddPage') { const pages = api.ccPages(); if (pages.length < 6) pages.push(['w', 'cad', 'hr', 'kmh']); api.ccSet(pages); settings(); }
     else if (a === 'ccReset') { api.ccSet(null); settings(); }

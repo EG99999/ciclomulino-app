@@ -34,7 +34,7 @@ test('impostazioni importate: nessun testo pericoloso arriva alle schermate', ()
 test('impostazioni valide passano intatte (anche immagine 10×10 PNG)', () => {
   const ok = { ...DEFAULTS, weight: 72.5, ftp: 271, vol: 0.4, style: 'ps1', name: 'Elia', clientId: '946102aa-63b4-4285-8700-8b6a231c73b0',
     kit: { ...DEFAULTS.kit, jersey: '#ff0000', text: 'ELI', emblem: 'bolt', img: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC' },
-    bikeColor: { frame: '#112233', accent: '', deep: 0 } };
+    bikeColor: { frame: '#112233', accent: '', deep: 0, tyreType: '' } };      // tyreType: gomme della bici di catalogo (v30), '' = di serie
   assert.deepEqual(sanitizeSettings(JSON.parse(JSON.stringify(ok))), ok);
 });
 test('import impostazioni: i valori mancanti restano quelli attuali (base)', () => {

@@ -634,11 +634,16 @@ void main(){
     const vis = V.cam !== 'first' && !(V.inv > 0 && ((V.time * 10) | 0) % 2);          // nel gioco lampeggia dopo un urto
     if (R.sprite) { if ((this.tick & 3) === 0) { const cv = G.riderCanvas(); if (cv) { this.riderTex.image = cv; this.riderTex.needsUpdate = true; } } g.visible = vis; return; }
     g.rotation.y = f.yaw; const u = g.userData;
-    const stand = V.running && !!V.stand, tuck = V.running && !!V.tuck, air = (V.hop || 0) > 0.02, ph = air ? Math.PI / 2 : V.phase, gn = V.gesture ? V.gesture.name : '', gt = V.gesture ? V.gesture.t : 0;
+    const fd = !!V.footDown, stand = V.running && !fd && !!V.stand, tuck = V.running && !fd && !!V.tuck, air = (V.hop || 0) > 0.02, ph = air ? Math.PI / 2 : V.phase, gn = V.gesture ? V.gesture.name : '', gt = V.gesture ? V.gesture.t : 0;
     // in piedi la bici dondola sotto al corpo a ogni pedalata (in volata di più); seduti resta ferma
-    u.lean.rotation.z = this.leanRad + (stand ? Math.sin(ph) * (V.sprint ? 0.16 : 0.1) : 0);
-    M.pedal(u, ph, stand);
-    u.wheels.forEach(w => { w.rotation.x = V.dist / (u.wheelR || 0.43); });
+    this.footK = (this.footK || 0) + ((fd ? 1 : 0) - (this.footK || 0)) * Math.min(1, dt * 3);      // v30: fermo per la foratura, la bici si piega a destra e il piede va a terra
+    u.lean.rotation.z = this.leanRad + (stand ? Math.sin(ph) * (V.sprint ? 0.16 : 0.1) : 0) + this.footK * 0.2;
+    M.pedal(u, ph, stand); if (this.footK > 0.5) M.footDown(u, u.lean.rotation.z);
+    u.wheels.forEach((w, i) => {                        // gira la ruota dentro al gruppo, così la gomma a terra (gruppo schiacciato) resta schiacciata in basso
+      const m = w.children[0], fl = V.flat === (i ? 'rear' : 'front'); if (w.userData.y0 == null) w.userData.y0 = w.position.y;
+      w.rotation.x = 0; if (m) m.rotation.x = V.dist / (u.wheelR || 0.43);
+      w.scale.set(fl ? 1.5 : 1, fl ? 0.86 : 1, fl ? 1.04 : 1); w.position.y = w.userData.y0 * (fl ? 0.86 : 1);
+    });
     M.pose(u, tuck ? 'tuck' : stand ? (V.sprint ? 'sprint' : 'stand') : 'sit'); u.torso.rotation.z = stand ? -Math.sin(ph) * 0.08 : 0;      // mani sulle leve (a uovo sulla parte bassa)
     u.head.rotation.set(0, 0, 0); u.bottle.visible = false; if (u.dtBottle) u.dtBottle.visible = gn !== 'drink';
     if (gn && gn !== 'shake') { M.straight(u.armR); if (gn === 'cheer' || gn === 'stretch') M.straight(u.armL); }      // nei gesti il braccio si distende
