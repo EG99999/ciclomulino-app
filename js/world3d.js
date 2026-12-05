@@ -480,10 +480,11 @@ void main(){
   _moverObj(m) {
     let o = this.movObj.get(m); if (o) return o; const st = this.style, S = this.sprites; let g;
     const hex = n => '#' + (n >>> 0).toString(16).padStart(6, '0'), cs = typeof m.col === 'string' ? m.col : hex(m.col);
-    if (m.type === 'car') g = st.sprite ? M.sprite(S.car(cs, !!m.front), 4.4, 2.6) : M.carMesh(new THREE.Color(cs), !!m.front);
+    if (m.type === 'car') { const b = m.body || 'berlina'; g = st.sprite ? M.vehSprite(S, b, cs, !!m.front) : M.vehicleMesh(b, new THREE.Color(cs), m.k); }      // ogni mezzo con la sua carrozzeria (mix italiano)
     else if (m.type === 'bike') { const bk = G.BIKES[m.k % G.BIKES.length]; g = st.sprite ? M.sprite(S.bikeNpc(m.sh, bk.frame), 1.2, 2.4) : M.bikerMesh({ shirt: new THREE.Color(m.sh), jersey2: 0xffffff, shorts: 0x1a1a28, helmet: 0xf4f1ff, skin: 0xf0b890, frame: bk.frame, accent: bk.accent, deep: bk.deep, scale: 1 }); }
     else if (m.type === 'tractor') g = st.sprite ? M.sprite(S.tractor, 3.4, 2.4) : M.tractorMesh();
     else g = st.sprite ? M.sprite(S.ped(m.sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(m.sh), m.dog);
+    m.yawMax = m.body ? Math.min(0.5, 1 / m.hl) : 0.5;      // un camion o un autobus lungo non si gira di traverso come un'auto: il muso esce dalla sua corsia al più di ~1 m, come per le auto
     g.visible = false; this._prep(g); this.actors.add(g); o = { g, honk: null }; this.movObj.set(m, o); return o;
   }
   _updateMovers() {
@@ -507,16 +508,16 @@ void main(){
         u.lean.rotation.z = m.stand ? Math.sin(m.phase) * 0.1 : 0; u.torso.rotation.x = m.tuck ? 0.95 : m.stand ? 0.35 : 0.55; u.torso.position.set(0, m.stand ? 1.12 : 0.95, m.stand ? -0.02 : -0.15);
       }
       // la direzione del muso segue lo spostamento di lato (sorpassi, rientri) invece di scivolare dritta
-      if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * clamp(m.hd || 0, -0.5, 0.5); const sw = m.phase != null ? Math.sin(m.phase) : m.type === 'bike' || m.type === 'tractor' ? 0 : Math.sin(V.time * 6 + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
+      if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * clamp(m.hd || 0, -m.yawMax, m.yawMax); const sw = m.phase != null ? Math.sin(m.phase) : m.type === 'bike' || m.type === 'tractor' ? 0 : Math.sin(V.time * 6 + m.k); if (g.userData.legs) g.userData.legs.forEach((l, i) => { l.rotation.x = (i ? -1 : 1) * sw * (m.type === 'ped' ? 0.6 : 0.7); }); }
       else if (m.type === 'ped') g.position.y += Math.abs(Math.sin(V.time * 6 + m.k)) * 0.05;
-      if (m.honkUntil > V.time) { if (!ob.honk) { ob.honk = M.bubbleSprite('BEEP!', '#ffd24a'); ob.honk.position.set(0, 2.9, 0); g.add(ob.honk); } } else if (ob.honk) { this._killBubble(ob.honk); ob.honk = null; }
+      if (m.honkUntil > V.time) { if (!ob.honk) { ob.honk = M.bubbleSprite('BEEP!', '#ffd24a'); ob.honk.position.set(0, m.body ? M.VEHICLE_DIM[m.body][2] + 1.2 : 2.9, 0); g.add(ob.honk); } } else if (ob.honk) { this._killBubble(ob.honk); ob.honk = null; }
     }
     this._updatePeople();
     // auto delle rotonde e delle immissioni
     for (const c of G.autos) {
       let o = this.cross.get(c); const T3 = G.TRACK, rel = (((c.z - dist + T3 / 2) % T3) + T3) % T3 - T3 / 2;
       if (!V.traffic || !c.vis || rel < -30 || rel > 200 || G.hiddenAt(c.z) || this.envOf(dist + rel) === 'mountains' || Math.abs(c.m) > st.W - 2) { if (o) o.visible = false; continue; }      // in iso: oltre il bordo del diorama non si vede
-      if (!o) { o = st.sprite ? M.sprite(this.sprites.car(c.col, false), 4.4, 2.6) : M.carMesh(new THREE.Color(c.col), false); if (st.sprite) o.userData = { view: 'rear', tex: { rear: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(c, o); }
+      if (!o) { o = st.sprite ? M.sprite(this.sprites.car(c.col, false), 4.4, 2.6) : M.vehicleMesh(G.shortBodyOf(c.k), new THREE.Color(c.col), c.k); if (st.sprite) o.userData = { view: 'rear', tex: { rear: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(c, o); }
       const f = this.path.frame(dist + rel, c.m); o.visible = true; o.position.set(f.x, this._autoY(c, dist + rel, f), f.z);
       if (!st.sprite) o.rotation.y = f.yaw + c.h; else { const ch = Math.cos(c.h); this._carView(o, c.col, ch > 0.55 ? 'rear' : ch < -0.55 ? 'front' : Math.sin(c.h) < 0 ? 'R' : 'L'); }
     }
@@ -527,7 +528,7 @@ void main(){
       const u = G.crosserU(x), lat = u * ROAD_HALF * 1.2;
       if (Math.abs(lat) > st.W - 2) { if (o) o.visible = false; continue; }                       // in iso: oltre il bordo del diorama non si vede
       const cs = typeof x.col === 'string' ? x.col : '#' + (x.col >>> 0).toString(16).padStart(6, '0');
-      if (!o) { const v = x.vx > 0 ? 'R' : 'L'; o = st.sprite ? M.sprite(this.sprites.carSide(cs, v === 'R'), 4.8, 2.2) : M.carMesh(new THREE.Color(cs), false); if (st.sprite) o.userData = { view: v, tex: { [v]: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(x, o); }
+      if (!o) { const v = x.vx > 0 ? 'R' : 'L'; o = st.sprite ? M.sprite(this.sprites.carSide(cs, v === 'R'), 4.8, 2.2) : M.vehicleMesh(G.shortBodyOf(x.k + 9100), new THREE.Color(cs), x.k); if (st.sprite) o.userData = { view: v, tex: { [v]: o.material.map } }; else this._prep(o); this.actors.add(o); this.cross.set(x, o); }
       o.visible = true; const f = this.path.frame(dist + rel, lat); o.position.set(f.x, this._sideCarY(dist + rel, lat, f), f.z);      // sulla strada laterale disegnata, che segue il terreno
       if (!st.sprite) o.rotation.y = f.yaw + (x.vx > 0 ? -Math.PI / 2 : Math.PI / 2); else this._carView(o, cs, x.vx > 0 ? 'R' : 'L');
     }

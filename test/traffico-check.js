@@ -5,7 +5,7 @@
 import * as G from '../js/scene.js';
 
 const RH = 3.8;                                                    // mezza strada in metri (come ROAD_HALF del 3D)
-const SIZE = { car: [2.1, 1.05], tractor: [1.8, 0.95], bike: [0.9, 0.35] };      // mezza lunghezza, mezza larghezza (m) dei modelli 3D (trattore largo 1,9 m con le ruote)
+const KINDS = new Set(['car', 'tractor', 'bike']);                // ogni mezzo con la sua scatola (m.hl, m.hw: dall'utilitaria all'autobus), grande quanto il modello 3D
 const wrap = d => ((d + 1800) % 3600 + 3600) % 3600 - 1800;
 // rettangolo orientato: centro (z, x), mezza lunghezza hl lungo la direzione h (0 = lungo la strada), mezza larghezza hw
 const box = (z, x, hl, hw, h = 0) => ({ z, x, hl, hw, h });
@@ -26,10 +26,10 @@ function hit(a, b, tol = 0.1) {
 export function snapshot() {
   const V = G.V, out = [];
   for (const m of G.movers) {
-    if (!SIZE[m.type] || !G.moverOn(m)) continue;                              // chi non c'è (trattori fuori dalla campagna, zona libera della partenza) non si disegna
+    if (!KINDS.has(m.type) || !G.moverOn(m)) continue;                              // chi non c'è (trattori fuori dalla campagna, zona libera della partenza) non si disegna
     const rel = G.moverRel(m); if (rel < -20 || rel > 150) continue;
-    const [hl, hw] = SIZE[m.type];
-    out.push({ cat: m.type + (m.dir < 0 ? '↓' : '↑'), id: 'm' + m.k, b: box(V.dist + rel, G.moverLane(m, rel) * RH, hl, hw) });
+    const hl = m.hl, hw = m.hw;
+    out.push({ cat: (m.body || m.type) + (m.dir < 0 ? '↓' : '↑'), id: 'm' + m.k, b: box(V.dist + rel, G.moverLane(m, rel) * RH, hl, hw) });
   }
   for (const x of G.crossers) {
     const rel = wrap(x.zc - V.dist); if (rel < -20 || rel > 150 || x.jn.kind === undefined) continue;

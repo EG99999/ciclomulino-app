@@ -281,13 +281,98 @@ export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; retu
 export function part(w, h, d, color, x, y, z, parent) { let g; if (SMOOTH) g = roundBox(w, h, d); else { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); } const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
 /** ombra finta (disco scuro sotto i piedi): con le ombre vere del Realistico si nasconde (userData.blob) */
 export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.userData.blob = true; parent.add(m); return m; }
-export function carMesh(col, front) {
-  const g = new THREE.Group();
-  part(1.9, 0.75, 4.2, col, 0, 0.3, 0, g); part(1.6, 0.6, 2.1, col, 0, 1.0, -0.2, g); part(1.4, 0.45, 0.1, front ? 0x9fd4ff : 0x27324a, 0, 1.1, front ? 0.9 : -1.3, g);
-  for (const sx of [-0.9, 0.9]) for (const sz of [-1.3, 1.3]) part(0.3, 0.6, 0.6, 0x111111, sx, 0, sz, g);
-  for (const sx of [-0.6, 0.6]) part(0.35, 0.2, 0.08, front ? 0xfff6b0 : 0xff3030, sx, 0.7, front ? 2.1 : -2.1, g);
-  blob(2.4, g); return g;
+/* ---------- mezzi a motore (patch «mondo», 5 dic 2026, scelta di Elia: mix italiano, nessun marchio né scritta) ----------
+   Muso verso +z, fianco destro verso -x (come la strada: path3d.frame). Ogni modello sta dentro la scatola del traffico (traffic.js BODY:
+   mezza lunghezza, mezza larghezza, altezza), specchietti e paraurti compresi: due mezzi che nel traffico non si toccano non si compenetrano
+   neanche a schermo (test/mezzi.test.js). L'ombra finta (blob) è un'ellisse grande quanto la scatola. */
+const GLASS = 0x27313b, TRIM = 0x2b2c30, TYRE = 0x141416, RIM = 0xb9bcc2, HEAD = 0xfff4d6, TAIL = 0xd42a22, PLATE = 0xf2f2ee, BOXC = 0xdedfdc;
+/** ruota (cilindro con cerchio chiaro; nei modelli a blocchi una scatola) di raggio r e larghezza w, centrata in x, z */
+function wheel(r, w, x, z, g) {
+  if (!SMOOTH) { part(w, 2 * r, 2 * r, TYRE, x, 0, z, g); return; }
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 20), pmat(TYRE)); t.rotation.z = Math.PI / 2; t.position.set(x, r, z); g.add(t);
+  const h = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.012, 14), pmat(RIM)); h.rotation.z = Math.PI / 2; h.position.set(x, r, z); g.add(h);
 }
+const pair = (w, h, d, col, x, y, z, g) => { for (const sx of [-1, 1]) part(w, h, d, col, sx * x, y, z, g); };
+/** auto (utilitaria, berlina, station wagon): scocca, vetri con montanti, tetto, paraurti, fari, targa e specchietti */
+function carShape(col, o, g) {
+  const { L, W, r, wb, low, gh, gl, gz, gw } = o, y0 = r * 0.75, yt = y0 + low;
+  part(W, low, L, col, 0, y0, 0, g);
+  part(gw, gh, gl, GLASS, 0, yt, gz, g);
+  part(gw + 0.01, 0.07, gl - 0.1, col, 0, yt + gh, gz, g);                                             // tetto
+  for (const dz of [gl / 2 - 0.07, -gl / 2 + 0.07, o.bz]) part(gw + 0.01, gh, 0.12, col, 0, yt, gz + dz, g);      // montanti
+  if (o.rails) pair(0.05, 0.05, gl - 0.5, TRIM, gw / 2 - 0.12, yt + gh + 0.07, gz, g);                    // barre sul tetto della station wagon
+  for (const sz of [-1, 1]) part(W, 0.2, 0.09, TRIM, 0, y0 - 0.03, sz * (L / 2 + 0.035), g);          // paraurti
+  pair(0.3, 0.12, 0.04, HEAD, W / 2 - 0.24, yt - 0.24, L / 2 + 0.005, g);
+  pair(0.26, 0.14, 0.04, TAIL, W / 2 - 0.2, yt - 0.26, -L / 2 - 0.005, g);
+  part(0.48, 0.11, 0.03, PLATE, 0, y0 + 0.02, -L / 2 - 0.085, g);
+  pair(0.09, 0.08, 0.13, col, gw / 2 + 0.05, yt + 0.04, gz + gl / 2 - 0.22, g);                           // specchietti
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) wheel(r, 0.2, sx * (W / 2 - 0.08), sz * wb + (o.wz || 0), g);
+}
+const BUILD = {
+  utilitaria: (c, g) => carShape(c, { L: 3.5, W: 1.62, r: 0.29, wb: 1.15, low: 0.62, gh: 0.6, gl: 2.1, gz: -0.3, gw: 1.42, bz: 0.1, wz: -0.05 }, g),
+  berlina: (c, g) => carShape(c, { L: 4.0, W: 1.82, r: 0.32, wb: 1.32, low: 0.6, gh: 0.52, gl: 2.0, gz: -0.15, gw: 1.6, bz: 0.05 }, g),
+  sw: (c, g) => carShape(c, { L: 4.5, W: 1.8, r: 0.32, wb: 1.4, low: 0.62, gh: 0.51, gl: 2.85, gz: -0.5, gw: 1.6, bz: 0.25, rails: true, wz: -0.05 }, g),
+  furgone(c, g) {
+    const W = 1.96, y0 = 0.27;
+    part(W, 2.15, 3.5, c, 0, y0, -0.85, g);                                                            // vano di carico
+    part(W, 1.95, 0.95, c, 0, y0, 1.375, g); part(W, 0.95, 0.75, c, 0, y0, 2.225, g);                 // cabina e muso
+    part(W - 0.2, 0.75, 0.04, GLASS, 0, 1.32, 1.86, g); part(W + 0.004, 0.6, 0.72, GLASS, 0, 1.4, 1.38, g);      // parabrezza e finestrini
+    part(0.03, 1.9, 0.02, TRIM, 0, y0 + 0.12, -2.61, g); pair(0.7, 0.45, 0.02, GLASS, 0.42, 1.7, -2.61, g);     // porte dietro
+    pair(0.12, 0.3, 0.04, TAIL, W / 2 - 0.08, 0.55, -2.62, g); pair(0.34, 0.16, 0.04, HEAD, 0.68, 0.86, 2.61, g); part(0.9, 0.24, 0.03, TRIM, 0, 0.62, 2.61, g);
+    for (const sz of [-1, 1]) part(W, 0.22, 0.08, TRIM, 0, 0.22, sz * 2.64, g);
+    part(0.5, 0.11, 0.03, PLATE, 0, 0.45, -2.69, g);
+    pair(0.08, 0.22, 0.14, TRIM, W / 2 + 0.02, 1.4, 1.75, g);                                         // specchietti grandi
+    for (const sx of [-1, 1]) for (const z of [1.9, -1.65]) wheel(0.36, 0.22, sx * (W / 2 - 0.1), z, g);
+  },
+  camion(c, g) {
+    const W = 2.36;
+    part(1.0, 0.35, 8.4, TRIM, 0, 0.5, -0.1, g);                                                      // telaio
+    part(W, 2.35, 1.85, c, 0, 0.75, 3.525, g); part(W - 0.2, 0.25, 1.4, c, 0, 3.1, 3.4, g);           // cabina e spoiler
+    part(W - 0.3, 0.9, 0.04, GLASS, 0, 1.95, 4.46, g); part(W + 0.004, 0.75, 0.9, GLASS, 0, 2.05, 3.95, g);
+    part(W, 0.4, 0.1, TRIM, 0, 0.55, 4.5, g); pair(0.34, 0.16, 0.03, HEAD, 0.85, 0.74, 4.56, g); part(1.3, 0.35, 0.03, TRIM, 0, 1.15, 4.46, g);
+    part(W + 0.02, 2.55, 6.6, BOXC, 0, 0.85, -0.9, g);                                                 // cassone
+    part(0.03, 2.3, 0.02, 0x9a9a96, 0, 1.0, -4.21, g);
+    part(2.2, 0.15, 0.08, TRIM, 0, 0.5, -4.27, g); pair(0.3, 0.14, 0.04, TAIL, 0.92, 0.7, -4.23, g); part(0.5, 0.11, 0.03, PLATE, 0, 0.68, -4.235, g);
+    pair(0.08, 0.32, 0.16, TRIM, W / 2 + 0.03, 2.1, 4.15, g);
+    for (const sx of [-1, 1]) for (const z of [3.3, -2.4, -3.45]) wheel(0.5, 0.3, sx * (W / 2 - 0.16), z, g);
+  },
+  bus(c, g) {
+    const W = 2.46;
+    part(W, 2.55, 11.9, c, 0, 0.32, 0, g);
+    part(W + 0.006, 1.05, 10.2, GLASS, 0, 1.45, -0.45, g);                                             // finestrini
+    part(W - 0.12, 1.55, 0.04, GLASS, 0, 1.05, 5.96, g);                                               // parabrezza
+    part(W - 0.5, 0.24, 0.03, 0x111111, 0, 2.58, 5.965, g); part(W - 0.9, 0.08, 0.02, 0xffb020, 0, 2.66, 5.98, g);   // indicatore di linea (senza scritte)
+    part(W - 0.4, 0.8, 0.03, GLASS, 0, 1.75, -5.965, g); part(W - 0.6, 0.5, 0.03, TRIM, 0, 0.62, -5.965, g);
+    part(1.5, 0.22, 2.6, BOXC, 0, 2.87, 1.0, g);                                                      // clima sul tetto
+    for (const z of [4.6, 0.3]) part(0.01, 2.1, 1.2, TRIM, -W / 2 - 0.004, 0.42, z, g);               // porte a destra
+    pair(0.3, 0.16, 0.03, HEAD, 0.95, 0.66, 5.96, g); pair(0.18, 0.35, 0.03, TAIL, 1.08, 0.72, -5.96, g);
+    for (const sz of [-1, 1]) part(W, 0.3, 0.08, TRIM, 0, 0.28, sz * 5.99, g);
+    pair(0.08, 0.3, 0.14, TRIM, W / 2 + 0.03, 2.1, 5.7, g);
+    for (const sx of [-1, 1]) for (const z of [3.9, -2.6]) wheel(0.5, 0.3, sx * (W / 2 - 0.16), z, g);
+  },
+  moto(c, g, k) {
+    const jacket = [0x2a2d33, 0x1d2a44, 0x3b3f46][k % 3];
+    wheel(0.31, 0.14, 0, 0.7, g); wheel(0.31, 0.14, 0, -0.7, g);
+    part(0.34, 0.32, 0.7, TRIM, 0, 0.3, 0, g); part(0.32, 0.24, 0.5, c, 0, 0.62, 0.15, g); part(0.28, 0.1, 0.62, 0x1a1a1a, 0, 0.66, -0.4, g); part(0.24, 0.14, 0.35, c, 0, 0.66, -0.78, g);
+    pair(0.05, 0.6, 0.06, 0x9a9aa0, 0.09, 0.35, 0.82, g); part(0.18, 0.16, 0.06, HEAD, 0, 0.86, 0.9, g); part(0.78, 0.04, 0.05, TRIM, 0, 1.02, 0.58, g); part(0.14, 0.06, 0.04, TAIL, 0, 0.78, -0.96, g);
+    pair(0.13, 0.4, 0.5, 0x22242a, 0.17, 0.5, -0.1, g);                                                // gambe del pilota
+    part(0.42, 0.58, 0.3, jacket, 0, 0.78, -0.2, g); pair(0.1, 0.1, 0.55, jacket, 0.24, 1.12, 0.22, g);
+    part(0.28, 0.3, 0.3, k % 2 ? c : 0xf2f2ee, 0, 1.36, -0.1, g);                                    // casco
+  }
+};
+/** modello 3D di un mezzo (carrozzeria di traffic.js BODY); k varia i dettagli (giacca del motociclista) */
+export function vehicleMesh(body, col, k = 0) {
+  const g = new THREE.Group(), b = BUILD[body] ? body : 'berlina'; BUILD[b](col, g, k);
+  const sh = blob(1, g), d = VEHICLE_DIM[b]; sh.scale.set(d[1] * 0.98, d[0] * 0.98, 1); return g;
+}
+/** mezza lunghezza, mezza larghezza, altezza dei modelli: le stesse della scatola del traffico (traffic.js BODY, controllato dal test) */
+export const VEHICLE_DIM = { utilitaria: [1.85, 0.85, 1.55], berlina: [2.1, 1.05, 1.45], sw: [2.35, 1.0, 1.5], furgone: [2.75, 1.05, 2.5], camion: [4.6, 1.25, 3.4], bus: [6.05, 1.3, 3.1], moto: [1.1, 0.45, 1.7] };
+/** misure (px, 1 px = 10 cm) degli sprite dei mezzi: mai più larghi o alti della scatola */
+export const VEH_PX = Object.fromEntries(Object.entries(VEHICLE_DIM).map(([b, [, hw, h]]) => [b, [Math.floor(hw * 20), Math.floor(h * 10)]]));
+/** sprite HD-2D di un mezzo, grande quanto la sua scatola */
+export function vehSprite(S, b, col, front) { const [w, h] = VEH_PX[b] || VEH_PX.berlina; return sprite(S.veh(b, col, front), w / 10, h / 10); }
+/** la vecchia auto (incroci e rotonde nei test): ora una berlina */
+export function carMesh(col) { return vehicleMesh('berlina', col); }
 export function pedMesh(shirt, dog) {
   const g = new THREE.Group(), legs = [];
   for (const sx of [-0.1, 0.1]) { const l = new THREE.Group(); l.position.set(sx, 0.85, 0); part(0.16, 0.85, 0.18, 0x2a3050, 0, -0.85, 0, l); g.add(l); legs.push(l); }
@@ -391,6 +476,23 @@ export function makeSprites() {
   S.carSide = (c, right) => tex(48, 20, R0 => { const R = (x, y, w, h, col) => R0(right ? x : 48 - x - w, y, w, h, col);
     R(2, 8, 44, 8, c); R(12, 2, 22, 7, c); R(14, 3, 8, 5, '#9fd4ff'); R(24, 3, 8, 5, '#9fd4ff'); R(6, 13, 7, 7, '#111'); R(34, 13, 7, 7, '#111'); R(8, 15, 3, 3, '#888'); R(36, 15, 3, 3, '#888'); R(43, 9, 3, 2, '#fff6b0'); R(2, 9, 2, 2, '#ff3030'); });
   S.bikeNpc = (c, fr) => tex(16, 32, R => { R(7, 14, 2, 18, '#15131f'); R(7, 14, 2, 6, fr); R(4, 8, 8, 10, c); R(5, 2, 6, 6, '#f0b890'); R(4, 0, 8, 3, '#f4f1ff'); R(5, 18, 2, 8, '#1a1a28'); R(9, 18, 2, 8, '#1a1a28'); });
+  // mezzi visti da dietro (front = false) o di fronte: 1 px = 10 cm, larghi e alti quanto la loro scatola (VEH_PX)
+  S.veh = (b, c, f) => { const [w, h] = VEH_PX[b] || VEH_PX.berlina, gl = f ? '#6f93b3' : '#27313b', lc = f ? '#fff4d6' : '#d42a22', T = '#2b2c30', K = '#141416';
+    return tex(w, h, R => {
+      if (b === 'moto') { R(3, h - 6, 3, 6, K); R(0, 7, w, 1, T); R(1, h - 10, 2, 5, '#22242a'); R(6, h - 10, 2, 5, '#22242a'); R(1, 4, 7, 6, '#2a2d33'); R(2, 0, 5, 4, c); R(3, h - 8, 3, 1, lc); return; }
+      if (b === 'furgone' || b === 'camion' || b === 'bus') {
+        const top = b === 'camion' && f ? 5 : 0;
+        if (b === 'camion' && !f) { R(0, 0, w, h - 6, '#dedfdc'); R(Math.floor(w / 2), 1, 1, h - 8, '#9a9a96'); }
+        else { if (top) R(1, 0, w - 2, top, '#dedfdc'); R(0, top, w, h - 3 - top, c); }
+        if (b === 'bus') { if (f) { R(1, 1, w - 2, 3, '#111'); R(3, 2, w - 6, 1, '#ffb020'); R(1, 5, w - 2, 14, gl); } else { R(3, 5, w - 6, 8, gl); R(5, h - 10, w - 10, 4, T); } }
+        if (b === 'furgone') { if (f) R(1, 5, w - 2, 7, gl); else { R(2, 4, 7, 4, gl); R(w - 9, 4, 7, 4, gl); R(Math.floor(w / 2), 3, 1, h - 8, '#9a9a96'); } }
+        if (b === 'camion' && f) R(2, top + 3, w - 4, 9, gl);
+        R(0, h - 5, w, 2, T); R(1, h - 8, 3, 2, lc); R(w - 4, h - 8, 3, 2, lc); R(1, h - 3, 4, 3, K); R(w - 5, h - 3, 4, 3, K); return;
+      }
+      R(1, 0, w - 2, 1, c); R(1, 1, w - 2, h - 10, gl); R(1, 1, 1, h - 10, c); R(w - 2, 1, 1, h - 10, c);       // tetto, vetro e montanti
+      R(0, h - 9, w, 6, c); R(1, h - 8, 3, 2, lc); R(w - 4, h - 8, 3, 2, lc); R(Math.floor(w / 2) - 2, h - 5, 4, 1, '#f2f2ee');
+      R(0, h - 3, w, 1, T); R(1, h - 3, 3, 3, K); R(w - 4, h - 3, 3, 3, K);
+    }); };
   S.tractor = tex(40, 28, R => { R(4, 10, 28, 12, '#c8301e'); R(10, 2, 14, 10, '#8ab4c8'); R(0, 12, 10, 16, '#1a1a22'); R(28, 16, 10, 12, '#1a1a22'); });
   return S;
 }

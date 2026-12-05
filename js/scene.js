@@ -4,7 +4,7 @@
 // traffico, pedoni, animali, uccelli, incroci, ciclista con inclinazione e gesti, visuale in prima persona.
 import { gradeOf } from './plan.js';
 import { speedFor } from './physics.js';
-import { stepTraffic, riderStep, SIZE as TSIZE, HOME } from './traffic.js';
+import { stepTraffic, riderStep, SIZE as TSIZE, HOME, BODY } from './traffic.js';
 import { townSigns, townDecor, casaDims, sideRoads, sagratoOf, TOWN, CHURCH, SIGN } from './layout3d.js';
 
 export const V = {
@@ -241,6 +241,16 @@ const themeAtZ = z => V.theme === 'auto' ? envAt(z) : V.theme;
 /* ---------- mondo: oggetti e vita, generati una volta (deterministici) ---------- */
 const statics = [], movers = [], crossers = [], junctions = [];
 const JKIND = ['light', 'stop', 'yield', 'light', 'stop'];
+/* mezzi a motore (patch «mondo», 5 dic 2026, scelta di Elia): mix italiano, nessun marchio né scritta. Quote sui 24 mezzi della strada;
+   gli autobus a parte (solo in paese). Colori da strada vera: bianchi, grigi e scuri i più, qualche rosso e blu; furgoni quasi tutti bianchi. */
+const BODY_MIX = [['utilitaria', 0.27], ['berlina', 0.19], ['sw', 0.18], ['furgone', 0.14], ['camion', 0.1], ['moto', 0.12]];
+const VCOL = { auto: ['#ecebe6', '#ecebe6', '#b8bcc2', '#6a6e75', '#24272c', '#2d4473', '#a8282c', '#7b9cbc', '#3d5a40', '#d6ccb6'],
+  furgone: ['#f1f0ec', '#f1f0ec', '#f1f0ec', '#c3c7cc', '#2d4473', '#a8282c'], camion: ['#f1f0ec', '#b0282a', '#24467e', '#e0e0dc', '#2f6b45'],
+  bus: ['#e7772d'], moto: ['#c4282c', '#1d1f24', '#2c55a0', '#e8e8e8', '#e2b23a'] };
+export function bodyOf(k) { let r = hsh(k * 29 + 356); for (const [b, w] of BODY_MIX) if ((r -= w) < 0) return b; return 'berlina'; }
+export function vColOf(body, k) { const l = VCOL[body] || VCOL.auto; return l[Math.floor(hsh(k * 11 + 3) * l.length)]; }
+/** auto di incroci, rotonde e immissioni: corte (la loro scatola è quella di una berlina, 4,2 × 2,1 m) */
+export const shortBodyOf = k => (hsh(k * 31 + 5) < 0.5 ? 'utilitaria' : 'berlina');
 function buildWorld() {
   for (let i = 0; i < 640; i++) {
     const z = hsh(i * 3 + 1) * TRACK, th = envAt(z), r = hsh(i * 7 + 5);
@@ -258,19 +268,22 @@ function buildWorld() {
   // pos(i, n): posto i di n lungo il giro, con un po' di caso ma almeno il 40% dello spazio tra uno e l'altro.
   const pos = (i, n, seed) => (i + 0.6 * hsh(seed + i * 5)) / n * TRACK;
   const agent = (type, dir, s, k, o = {}) => {
-    const [hl, hw] = TSIZE[type], a = { type, dir, s: ((s % TRACK) + TRACK) % TRACK, v: 0, x: 0, xT: 0, xv: 0, hd: 0, hl, hw, k, st: 'line', chain: null, active: true, xo: 0,
-      pers: 0.9 + 0.2 * hsh(k * 17 + 3), col: colors[Math.floor(hsh(k * 11) * colors.length)], sh: shirts[Math.floor(hsh(k * 13) * shirts.length)], front: dir < 0, phase: hsh(k) * 6.28, ...o };
+    const B = o.body && BODY[o.body], [hl, hw] = B ? [B.hl, B.hw] : TSIZE[type], a = { type, dir, s: ((s % TRACK) + TRACK) % TRACK, v: 0, x: 0, xT: 0, xv: 0, hd: 0, hl, hw, k, st: 'line', chain: null, active: true, xo: 0,
+      pers: 0.9 + 0.2 * hsh(k * 17 + 3), col: colors[Math.floor(hsh(k * 11) * colors.length)], sh: shirts[Math.floor(hsh(k * 13) * shirts.length)], front: dir < 0, phase: hsh(k) * 6.28, ...(B ? { idm: B.idm, latv: B.latv, vf: B.v0 } : {}), ...o };
     a.x = a.xT = dir * (HOME[type] + a.xo); a.th = envAt(a.s); a.vel = 0; a.lane = a.x / RH; movers.push(a); return a;
   };
-  for (let i = 0; i < 12; i++) agent('car', 1, pos(i, 12, 1000), 1000 + i);
-  for (let i = 0; i < 12; i++) agent('car', -1, pos(i, 12, 2000), 2000 + i);
+  // mezzi a motore (patch «mondo», scelta di Elia): mix italiano senza marchi; autobus solo in paese (TCTX.active), trattori solo in campagna
+  const vehicle = (dir, s, k, body) => { const b = body || bodyOf(k); return agent('car', dir, s, k, { body: b, col: vColOf(b, k), active: b !== 'bus' }); }      // l'autobus parte spento: compare in paese dove non si vede
+  for (let i = 0; i < 12; i++) vehicle(1, pos(i, 12, 1000), 1000 + i);
+  for (let i = 0; i < 12; i++) vehicle(-1, pos(i, 12, 2000), 2000 + i);
+  for (let i = 0; i < 2; i++) { vehicle(1, pos(i, 2, 5200), 5200 + i, 'bus'); vehicle(-1, pos(i, 2, 5300), 5300 + i, 'bus'); }
   // ciclisti: watt diversi (110-240 W, 26-35 km/h in piano), alcuni in gruppetto: stessi watt, in fila a ruota (si danno la scia)
   const bikes = (dir, n, seed, groupsAt) => { for (let i = 0; i < n; i++) { const s0 = pos(i, n, seed), size = groupsAt[i] || 1, grp = size > 1 ? seed + i : 0, P = grp ? 175 + 50 * hsh(seed + i) : 110 + 130 * hsh(seed + i * 7);
     for (let j = 0; j < size; j++) { const k = seed + i * 10 + j; agent('bike', dir, s0 - dir * j * 2.4, k, { P, grp, xo: (hsh(k + 1) - 0.5) * 0.2, standG: 5 + 3 * hsh(k + 2), cad0: 82 + 12 * hsh(k + 3) }); } } };
   bikes(1, 11, 3000, { 2: 4, 7: 3 });
   bikes(-1, 6, 4000, { 3: 2 });
   for (let i = 0; i < 3; i++) agent('tractor', 1, (i * 1200 + 250) % TRACK, 5000 + i);
-  for (const c of autos) if (c.kind === 'ramp') c.ag = agent('car', 1, c.f.zc, c.k, { ramp: c, col: c.col, active: false });      // l'auto dell'immissione, una volta sulla strada, guida come le altre
+  for (const c of autos) if (c.kind === 'ramp') c.ag = agent('car', 1, c.f.zc, c.k, { ramp: c, col: c.col, active: false, body: shortBodyOf(c.k) });      // l'auto dell'immissione, una volta sulla strada, guida come le altre
   for (let i = 0; i < 70; i++) {
     const z = hsh(6000 + i * 3) * TRACK, th = envAt(z);
     const dens = th === 'city' ? 1 : th === 'country' ? 0.45 : 0.3; if (hsh(6100 + i) > dens + 0.25) continue;
@@ -373,16 +386,33 @@ function drawJunction(jn, p, x, yb) {
   else { R(x - 0.65 * S, yb - 4.2 * S, 1.4 * S, 0.35 * S, '#d6232c'); R(x - 0.5 * S, yb - 3.85 * S, 1.1 * S, 0.3 * S, '#d6232c'); R(x - 0.3 * S, yb - 3.55 * S, 0.7 * S, 0.3 * S, '#d6232c'); R(x - 0.12 * S, yb - 3.25 * S, 0.35 * S, 0.25 * S, '#d6232c'); }
 }
 function drawSign(p, x, yb) { const S = 36 * p * ZM; R(x, yb - 2.2 * S, Math.max(1, S * .08), 2.2 * S, '#666'); R(x - .5 * S, yb - 2.8 * S, 1.1 * S, .8 * S, '#ffd24a'); R(x - .3 * S, yb - 2.65 * S, .7 * S, .5 * S, '#222'); }
-function drawCar(p, x, yb, o, front, dir) {
-  const S = 36 * p * ZM, col = o.col, w = 1.8 * S, bh = .7 * S;
-  R(x - w / 2 - S * .1, yb - .3 * S, w + S * .2, .3 * S, 'rgba(0,0,0,.3)');                       // ombra
-  R(x - w / 2, yb - bh - .25 * S, w, bh, col);                                                      // scocca
-  R(x - w * .38, yb - bh - .75 * S, w * .76, .55 * S, col);                                         // abitacolo
-  R(x - w * .32, yb - bh - .7 * S, w * .64, .45 * S, front ? '#9fd4ff' : '#27324a');               // vetro
-  R(x - w / 2, yb - .22 * S, .28 * S, .22 * S, '#111'); R(x + w / 2 - .28 * S, yb - .22 * S, .28 * S, .22 * S, '#111');
-  const lc = front ? '#fff6b0' : '#ff3030';
-  R(x - w / 2 + S * .05, yb - bh - .12 * S, .3 * S, .18 * S, lc); R(x + w / 2 - .35 * S, yb - bh - .12 * S, .3 * S, .18 * S, lc);
-  if (o.honkUntil > V.time) { c.font = (6 + Math.min(6, p * 5)) + 'px "Press Start 2P", monospace'; c.fillStyle = '#ffd24a'; c.textAlign = 'center'; c.fillText('BEEP!', x + Math.sin(V.time * 40) * 1, yb - bh - 1.1 * S); c.textAlign = 'left'; }
+/** mezzo a motore visto da dietro (o di fronte, chi viene incontro): ogni carrozzeria (traffic.js BODY) larga e alta quanto la sua scatola */
+function drawCar(p, x, yb, o, front) {
+  const S = 36 * p * ZM, b = BODY[o.body] ? o.body : 'berlina', B = BODY[b], col = o.col, w = 2 * B.hw * S * 0.94, H = B.h * S, L = x - w / 2;
+  const gl = front ? '#6f93b3' : '#27313b', lc = front ? '#fff4d6' : '#d42a22', T = '#2b2c30', K = '#141416';
+  R(L - S * .1, yb - .25 * S, w + S * .2, .25 * S, 'rgba(0,0,0,.3)');                              // ombra
+  if (b === 'moto') {
+    R(x - .07 * S, yb - .62 * S, .14 * S, .62 * S, K); R(x - .34 * S, yb - 1.04 * S, .68 * S, .05 * S, T);
+    R(x - .21 * S, yb - .95 * S, .12 * S, .45 * S, '#22242a'); R(x + .09 * S, yb - .95 * S, .12 * S, .45 * S, '#22242a');
+    R(x - .21 * S, yb - 1.36 * S, .42 * S, .55 * S, '#2a2d33'); R(x - .14 * S, yb - 1.68 * S, .28 * S, .3 * S, col); R(x - .07 * S, yb - .82 * S, .14 * S, .08 * S, lc);
+  } else if (b === 'furgone' || b === 'camion' || b === 'bus') {
+    const top = yb - H, cab = b === 'camion' && front ? .45 * S : 0;
+    if (b === 'camion' && !front) { R(L, top, w, H - .55 * S, '#dedfdc'); R(x - .02 * S, top + .1 * S, .04 * S, H - .8 * S, '#9a9a96'); }
+    else { if (cab) R(L + .1 * S, top, w - .2 * S, cab, '#dedfdc'); R(L, top + cab, w, H - .3 * S - cab, col); }
+    if (b === 'bus') { if (front) { R(L + .1 * S, top + .1 * S, w - .2 * S, .3 * S, '#111'); R(L + .3 * S, top + .2 * S, w - .6 * S, .1 * S, '#ffb020'); R(L + .1 * S, top + .5 * S, w - .2 * S, 1.4 * S, gl); }
+      else { R(L + .3 * S, top + .5 * S, w - .6 * S, .8 * S, gl); R(L + .5 * S, yb - 1 * S, w - S, .4 * S, T); } }
+    if (b === 'furgone') { if (front) R(L + .1 * S, top + .45 * S, w - .2 * S, .7 * S, gl); else { R(L + .15 * S, top + .4 * S, w * .38, .4 * S, gl); R(x + w * .12 - .15 * S, top + .4 * S, w * .38, .4 * S, gl); R(x - .02 * S, top + .3 * S, .04 * S, H - .8 * S, '#9a9a96'); } }
+    if (b === 'camion' && front) R(L + .15 * S, top + cab + .3 * S, w - .3 * S, .85 * S, gl);
+    R(L, yb - .5 * S, w, .2 * S, T); R(L + .1 * S, yb - .8 * S, .3 * S, .18 * S, lc); R(L + w - .4 * S, yb - .8 * S, .3 * S, .18 * S, lc);
+    R(L + .05 * S, yb - .3 * S, .38 * S, .3 * S, K); R(L + w - .43 * S, yb - .3 * S, .38 * S, .3 * S, K);
+  } else {
+    const low = .6 * S, y0 = yb - .24 * S - low, gh = H - .24 * S - low;
+    R(L + .1 * S, y0 - gh, w - .2 * S, gh, col); R(L + .17 * S, y0 - gh + .08 * S, w - .34 * S, gh - .12 * S, gl);      // tetto, montanti e vetro
+    R(L, y0, w, low, col); R(L + .08 * S, y0 + .14 * S, .3 * S, .14 * S, lc); R(L + w - .38 * S, y0 + .14 * S, .3 * S, .14 * S, lc);
+    R(x - .24 * S, y0 + .38 * S, .48 * S, .11 * S, '#f2f2ee'); R(L, yb - .32 * S, w, .1 * S, T);
+    R(L + .02 * S, yb - .24 * S, .28 * S, .24 * S, K); R(L + w - .3 * S, yb - .24 * S, .28 * S, .24 * S, K);
+  }
+  if (o.honkUntil > V.time) { c.font = (6 + Math.min(6, p * 5)) + 'px "Press Start 2P", monospace'; c.fillStyle = '#ffd24a'; c.textAlign = 'center'; c.fillText('BEEP!', x + Math.sin(V.time * 40) * 1, yb - H - .4 * S); c.textAlign = 'left'; }
 }
 function drawCarSide(p, x, yb, col, dirRight) {
   const S = 36 * p * ZM, w = 4 * S;
@@ -510,7 +540,7 @@ function collect(cxAt, rh, H) {
     const p = pOf(dz); if (p <= 0.01) continue;
     push(dz - 0.4, () => {
       const yb = H + p * (180 - H), x = cxAt(p) + c.m / RH * rh(p); if (x < -80 || x > 400) return; const ch = Math.cos(c.h);
-      if (ch > 0.55) drawCar(p, x, yb, { col: c.col, k: c.k }, false); else if (ch < -0.55) drawCar(p, x, yb, { col: c.col, k: c.k }, true); else drawCarSide(p, x, yb, c.col, Math.sin(c.h) < 0);
+      if (ch > 0.55) drawCar(p, x, yb, { col: c.col, k: c.k, body: shortBodyOf(c.k) }, false); else if (ch < -0.55) drawCar(p, x, yb, { col: c.col, k: c.k, body: shortBodyOf(c.k) }, true); else drawCarSide(p, x, yb, c.col, Math.sin(c.h) < 0);
     });
   }
   return list;
@@ -575,7 +605,8 @@ function featureOn(f) { const th = envD(V.dist + f.rel); return th !== 'mountain
 const normA = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a <= -Math.PI ? a + 2 * Math.PI : a; };
 /** bordi dell'isola della rotonda (m, + a destra): centro -0,95, raggio 1,52. Chi va nel mio senso passa a destra, chi viene contromano a sinistra */
 const ISLE = { l: -2.47, r: 0.57 };
-const isleX = (dir, type) => dir > 0 ? Math.max(HOME[type], ISLE.r + 0.25 + TSIZE[type][1] + 0.05) : -Math.max(HOME[type], -ISLE.l + 0.25 + TSIZE[type][1] + 0.05);
+/** riga di chi passa accanto all'isola: largo hw (m), di solito sulla riga home (m dalla mezzeria) */
+const isleX = (dir, hw, home) => dir > 0 ? Math.max(home, ISLE.r + 0.25 + hw + 0.05) : -Math.max(home, -ISLE.l + 0.25 + hw + 0.05);
 /** mezza larghezza (m, di lato) dell'auto della rotonda all'angolo phi: è lunga 4,2 m lungo la circonferenza (prima seno e coseno erano scambiati) */
 const ringHW = phi => 2.1 * Math.abs(Math.sin(phi)) + 1.05 * Math.abs(Math.cos(phi));
 /** l'auto della rotonda all'angolo phi occupa la striscia di chi va dritto sulla riga x (mezza larghezza hw, più 15 cm)? */
@@ -592,7 +623,8 @@ function ringSpans(x, hw) {
   RING_SPANS.set(key, out); return out;
 }
 /** righe (m) e mezze larghezze di chi passa accanto all'isola: dove l'anello le incrocia, chi gira non si ferma */
-const RING_LANES = [['car', 1], ['bike', 1], ['tractor', 1], ['car', -1], ['bike', -1]].map(([t, d]) => ({ x: isleX(d, t), hw: TSIZE[t][1] }));
+const RING_LANES = [...new Map([...Object.values(BODY).flatMap(b => [[1, b.hw, HOME.car], [-1, b.hw, HOME.car]]), [1, TSIZE.bike[1], HOME.bike], [1, TSIZE.tractor[1], HOME.tractor], [-1, TSIZE.bike[1], HOME.bike]]
+  .map(([d, hw, h]) => { const x = isleX(d, hw, h); return [x + ':' + hw, { x, hw }]; })).values()];      // ogni carrozzeria (dall'utilitaria all'autobus) con la sua larghezza
 /** l'auto della rotonda all'angolo phi è sopra una delle corsie della strada (o su quella del ciclista)? */
 function ringOnBand(phi) {
   for (const l of [...RING_LANES, { x: V.lat * 0.7 * RH, hw: 0.35 }]) if (ringTouches(phi, l.x, l.hw)) return true;
@@ -691,6 +723,10 @@ const TCTX = {
     if (a.ramp) return a.ramp.st === 'free' && !hiddenAt(a.s);
     if (hiddenAt(a.s)) return false;
     if (a.type === 'tractor' && envRel(wrapD(a.s - V.dist)) !== 'country') return false;
+    if (a.body === 'bus') {                           // autobus di città: compare solo in paese e sparisce solo fuori paese, sempre dove non si vede
+      const rel = wrapD(a.s - V.dist), seen = rel > -40 && rel < 260, town = envRel(rel) === 'city';
+      if (a.active ? !town && !seen : !town || seen) return false;
+    }
     if (!a.active) {                                   // ricompare solo dove c'è posto (mai dentro un altro o addosso al ciclista)
       const hx = a.dir * (HOME[a.type] + (a.xo || 0));
       for (const b of AGENTS) if (b !== a && b.active && Math.abs(wrapD(b.s - a.s)) < a.hl + b.hl + 6 && Math.abs(b.x - hx) < a.hw + b.hw + 1) return false;
@@ -701,13 +737,13 @@ const TCTX = {
   },
   desired(a) {
     const rel = wrapD(a.s - V.dist), th = envRel(rel), g = gradeRel(rel) * a.dir;
-    let v = a.type === 'car' ? CAR_V0[th] * a.pers : a.type === 'tractor' ? Math.max(3, 7.2 * a.pers - 0.3 * Math.max(0, g)) : Math.min(15, Math.max(2.5, speedFor(a.P || 160, g, 1 - (a.draft || 0))));
+    let v = a.type === 'car' ? CAR_V0[th] * a.pers * (a.vf || 1) : a.type === 'tractor' ? Math.max(3, 7.2 * a.pers - 0.3 * Math.max(0, g)) : Math.min(15, Math.max(2.5, speedFor(a.P || 160, g, 1 - (a.draft || 0))));
     for (const f of features) if (f.type === 'round' && featureOn(f) && Math.abs(wrapD(a.s - f.zc)) < 45) v = Math.min(v, a.type === 'car' ? 8.5 : 7.5);      // in rotonda si rallenta
     return v;
   },
   home(a) {
     let x = a.dir * (HOME[a.type] + (a.xo || 0));
-    for (const f of features) if (f.type === 'round' && featureOn(f)) { const d = Math.abs(wrapD(a.s - f.zc)); if (d < 24) x += (isleX(a.dir, a.type) - x) * clamp((24 - d) / 12, 0, 1); }
+    for (const f of features) if (f.type === 'round' && featureOn(f)) { const d = Math.abs(wrapD(a.s - f.zc)); if (d < 24) x += (isleX(a.dir, a.hw, HOME[a.type]) - x) * clamp((24 - d) / 12, 0, 1); }
     return x;
   },
   /** dove non si sorpassa: invadendo la corsia opposta mai vicino a incroci, rotonde e immissioni; restando nella propria (ciclisti) solo non in rotonda */
@@ -882,7 +918,7 @@ export function updateWorld(dt) {
       if (!V.auto && V.running && c.vis && !hiddenAt(c.z) && featureOn(c.f) && Math.abs(wrapD(c.z - V.dist)) < 1.6 && Math.abs(c.m / RH - R) < 0.33) hit('car');
     }
     if (!V.auto && V.running) for (const m of AGENTS) {            // gioco: auto, ciclisti e trattori sulla strada
-      const hw = HALF_W[m.type]; if (!hw || !m.active) continue;
+      const hw = m.body ? (m.hw + 0.02) / RH : HALF_W[m.type]; if (!hw || !m.active) continue;      // ogni carrozzeria con la sua larghezza
       if (Math.abs(moverRel(m)) < m.hl + 0.8 && Math.abs(moverLane(m) - R) < hw + 0.07) hit(m.type === 'car' ? 'car' : m.type === 'bike' ? 'bike' : 'tractor');
     }
   }

@@ -12,7 +12,19 @@
 export const RH = 3.8;                                                        // mezza strada (m)
 export const SIZE = { car: [2.1, 1.05], tractor: [1.8, 0.95], bike: [0.9, 0.35], rider: [0.9, 0.35] };      // mezza lunghezza, mezza larghezza (m)
 export const HOME = { car: 1.9, tractor: 2.75, bike: 2.8, rider: 2.8 };      // riga di marcia nel mio senso (m a destra della mezzeria); contromano è speculare
-const IDM = { car: { a: 1.6, b: 2.6, s0: 2.5, T: 1.1 }, tractor: { a: 0.7, b: 2.2, s0: 2.5, T: 1.4 }, bike: { a: 0.9, b: 2.6, s0: 0.9, T: 0.6 }, group: { a: 1.0, b: 2.8, s0: 0.45, T: 0.2 } };
+/** carrozzerie dei mezzi a motore (patch «mondo», scelta di Elia: mix italiano, nessun marchio). Per il traffico sono tutti 'car' (stesse regole),
+ *  ognuno con la sua scatola: mezza lunghezza hl, mezza larghezza hw, altezza h (m); v0 = quanto va rispetto a un'auto, idm/latv = come accelera e si sposta.
+ *  Il modello 3D, lo sprite e il disegno 2D non escono mai dalla scatola (test/mezzi.test.js). */
+export const BODY = {
+  utilitaria: { hl: 1.85, hw: 0.85, h: 1.55, v0: 0.95 },
+  berlina: { hl: 2.1, hw: 1.05, h: 1.45, v0: 1 },
+  sw: { hl: 2.35, hw: 1.0, h: 1.5, v0: 1 },                                   // station wagon
+  furgone: { hl: 2.75, hw: 1.05, h: 2.5, v0: 0.93, idm: 'van' },
+  camion: { hl: 4.6, hw: 1.25, h: 3.4, v0: 0.82, idm: 'heavy', latv: 0.9 },
+  bus: { hl: 6.05, hw: 1.3, h: 3.1, v0: 0.75, idm: 'heavy', latv: 0.9 },       // autobus di città: solo in paese (scene.js)
+  moto: { hl: 1.1, hw: 0.45, h: 1.7, v0: 1.08, idm: 'moto' }
+};
+const IDM = { car: { a: 1.6, b: 2.6, s0: 2.5, T: 1.1 }, van: { a: 1.3, b: 2.5, s0: 2.5, T: 1.2 }, heavy: { a: 0.8, b: 2.0, s0: 3, T: 1.5 }, moto: { a: 2.2, b: 3.0, s0: 2, T: 0.9 }, tractor: { a: 0.7, b: 2.2, s0: 2.5, T: 1.4 }, bike: { a: 0.9, b: 2.6, s0: 0.9, T: 0.6 }, group: { a: 1.0, b: 2.8, s0: 0.45, T: 0.2 } };
 const LATV = { car: 1.4, tractor: 0.6, bike: 0.7, rider: 0.8 };              // spostamento laterale massimo (m/s)
 const isBike = t => t === 'bike' || t === 'rider';
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -69,7 +81,7 @@ export function leaderOf(a, boxes, L, x = a.x, look = 160, skip = null) {
   return best ? { b: best, gap: bd - a.hl - best.hl, vL: along(a, best) } : null;
 }
 /** velocità laterale massima adesso (le auto da ferme sterzano poco) */
-const latSpeed = a => LATV[a.type] * (a.type === 'car' ? clamp(a.v / 7, 0.65, 1.3) : 1);
+const latSpeed = a => (a.latv || LATV[a.type]) * (a.type === 'car' ? clamp(a.v / 7, 0.65, 1.3) : 1);
 /** uscita dalla fila: chi deve ancora spostarsi di lato per non toccare l'ostacolo davanti non ci arriva prima di esserne fuori (parte piano e sterza) */
 function creepV(a, lc) {
   const need = a.hw + lc.b.hw + clearance(a.type, lc.b.type) - Math.abs(a.x - lc.b.x), tl = Math.max(0, need) / (0.6 * latSpeed(a));
@@ -114,7 +126,7 @@ function passClear(a, chain, xp, boxes, L, vPass, onlyFront = false) {
   const lo = Math.min(a.x, xp), hi = Math.max(a.x, xp), first = chain[0], last = chain[chain.length - 1];
   const dFirst = wrapD(first.s - a.s, L) * a.dir, dLast = wrapD(last.s - a.s, L) * a.dir, vC = Math.min(...chain.map(b => along(a, b)));
   const D = dLast - dFirst + (dFirst - a.hl - first.hl) + a.hl * 2 + first.hl + last.hl + (a.type === 'car' ? 14 : 5);
-  const Tm = D / Math.max(0.5, vPass - vC) + Math.abs(xp - a.x) / LATV[a.type] + 1;
+  const Tm = D / Math.max(0.5, vPass - vC) + Math.abs(xp - a.x) / (a.latv || LATV[a.type]) + 1;
   if (Tm > 40) return false;
   for (const b of boxes) {
     if (b.ref === a || inList(chain, b) || (b.only && b.only !== a.dir)) continue;
@@ -218,7 +230,7 @@ export function stepTraffic(T, dt) {
       }
     }
     if (a.cool > 0) a.cool -= dt;
-    const pOf = l => a.grp && l && l.b.grp === a.grp ? IDM.group : IDM[a.type] || IDM.car;
+    const pOf = l => a.grp && l && l.b.grp === a.grp ? IDM.group : IDM[a.idm] || IDM[a.type] || IDM.car;
     const accOf = l => clamp(idm(a.v, v0, l ? l.gap : null, l ? l.vL : 0, pOf(l)), -8, pOf(l).a);
     let acc, vMax = Infinity;
     if (a.st === 'pass') {
@@ -301,6 +313,8 @@ export function riderStep(R, T, dt, auto = true) {
   if (R.stuck > 8 || R.held > 8) R.ghost = Math.max(R.ghost || 0, 1);
   if (R.ghost > 0) {
     const l = leaderOf(R, boxes, L, R.x, 12); if (l && l.gap < 2) R.ghost = Math.max(R.ghost, 0.5);
+    // finché si è ancora dentro a un mezzo (un camion è lungo 9 m, un autobus 12: passata la sua metà non è più «davanti») si resta fantasma
+    if (boxes.some(b => b.ref !== R && !b.soft && !(b.only && b.only !== 1) && Math.abs(wrapD(b.s - R.s, L)) < R.hl + b.hl && Math.abs(b.x - R.x) < R.hw + b.hw)) R.ghost = Math.max(R.ghost, 0.3);
     R.ghost -= dt; capV = Infinity; R.stuck = 0; R.held = 0;
   }
   // di lato non si entra in chi è accanto: ci si ferma a 5 cm
