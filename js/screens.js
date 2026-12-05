@@ -4,6 +4,7 @@
 import { drawLogo } from './logo.js';
 import { TYPES, newStep, newRep, toSession, fromBlocks, totalSeconds, check } from './creator.js';
 import { REPO_URL, BUILD, VERSION, NOVITA } from './config.js';
+import { RIMS, RIM_ORDER, GROUPS, GROUP_COLORS, TYRES, COCKPITS, FAMILIES, MINE, MINE_NAME, MY_DEFAULT } from './bikes.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,10 +21,11 @@ const ZCOL = ['#8a8aa0', '#4bc4ff', '#4be37a', '#ffd24a', '#ff9a3a', '#ff4d6d', 
 const GROUP = { ramp: 'plan', ftp20: 'plan' };                                                       // le prove FTP stanno nella pagina Allenamenti
 
 export function createScreens(api) {
-  const root = $('scr'); let onResize = null; let cur = 'home', tab = 'profilo', selKind = null, edit = null;
+  const root = $('scr'); let onResize = null; let cur = 'home', tab = 'profilo', selKind = null, edit = null, bview = null;      // bview: anteprima 3D della scheda Bici (un renderer acceso solo lì)
   const park = () => { for (const [id, home] of [['cloudBox', 'cloudHome'], ['folderBox', 'folderHome']]) { const n = $(id), h = $(home); if (n && h && n.parentNode !== h) h.appendChild(n); } };
 
   function show(name, arg) {
+    if (bview) { bview.dispose(); bview = null; }
     park(); if (onResize && name !== 'home') { removeEventListener('resize', onResize); onResize = null; } cur = name; document.body.dataset.screen = name; root.hidden = name === 'ride'; if (name === 'ride') { root.innerHTML = ''; api.onScreen && api.onScreen(name); return; }
     root.innerHTML = ''; views[name](arg); api.onScreen && api.onScreen(name);
   }
@@ -149,6 +151,7 @@ export function createScreens(api) {
     sw: (k, label, vals) => `<div class="f">${label}<div class="swrow">${vals.map(v => `<button class="sw ${getPath(api.S, k) === v ? 'sel' : ''}" data-sw="${k}" data-v="${esc(v)}" style="background:${esc(v)}" aria-label="${esc(v)}"></button>`).join('')}</div></div>`
   };
   function settings() {
+    if (bview) { bview.dispose(); bview = null; }
     park();
     const S = api.S, bikes = api.bikes(), brands = [...new Set(bikes.map(b => b.name.split(' ')[0]))];
     const cur = bikes.find(b => b.id === S.bike) || bikes[0], brand = cur.name.split(' ')[0];
@@ -157,13 +160,26 @@ export function createScreens(api) {
       profilo: () => `<h2>Profilo</h2>${fld.txt('name', 'Nome', { ph: 'es. Elia', max: 24 })}${fld.num('weight', 'Peso (kg)', { min: 30, max: 200, step: 0.1, ph: 'es. 72', hint: 'Serve per i watt per chilo (W/kg).' })}${fld.num('height', 'Altezza (cm) — facoltativa', { min: 120, max: 230 })}${fld.num('hrMax', 'FC massima (bpm) — facoltativa', { min: 100, max: 230 })}
         <h2>FTP</h2><div class="note">Dal piano del coach: <b>${api.planFtp()} W</b>.</div>${fld.sel('ftpMode', 'Quale FTP usare per i test e il gioco libero', [['plan', 'Quella del piano del coach'], ['personal', 'La mia FTP personale (sotto)']])}${fld.num('ftp', 'La mia FTP personale (W)', { min: 50, max: 600, hint: 'Si aggiorna da sola quando salvi il risultato di un test.' })}
         <div class="note" id="wkgNote"></div>`,
-      bici: () => `<h2>Bici</h2><div class="split2"><div>${fld.sel('__brand', 'Marca', brands.map(b => [b, b]))}${`<label class="f">Modello<select id="bkModel" data-k="bike">${bikes.filter(b => b.name.split(' ')[0] === brand).map(b => `<option value="${b.id}" ${b.id === S.bike ? 'selected' : ''}>${esc(b.name.slice(brand.length + 1))}</option>`).join('')}</select></label>`}
-        ${fld.col('bikeColor.frame', 'Colore telaio')}${fld.col('bikeColor.accent', 'Colore dettagli e ruote')}${fld.sel('bikeColor.deep', 'Ruote', [[-1, 'Quelle originali'], [0, 'Profilo basso'], [1, 'Profilo alto'], [2, 'Lenticolare']])}
-        <button class="mc small" data-act="bikeReset">COLORI ORIGINALI</button><p class="hint">Marche e modelli indicano solo la forma e i colori tipici della livrea: nessun logo ufficiale.</p></div>
-        <div class="pv"><canvas id="pvRider" width="56" height="72"></canvas></div></div>
+      bici: () => {      // v29: «La mia bici» con tutto personalizzabile, catalogo con solo i colori, prestazioni e anteprima 3D nello stile in uso
+        const sp = api.bikeSpec(), mine = sp.id === MINE, my = S.myBike || {}, rimOpts = RIM_ORDER.map(k => [k, RIMS[k].name]);
+        const sel = `<label class="f">Bici in uso<select data-k="bike"><option value="${MINE}" ${mine ? 'selected' : ''}>${esc(MINE_NAME)}</option>${brands.map(br => `<optgroup label="${esc(br)}">${bikes.filter(b => b.name.split(' ')[0] === br).map(b => `<option value="${b.id}" ${!mine && b.id === sp.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+        const ed = mine ? `<h3>Telaio</h3>${fld.sel('myBike.base', 'Forma (modello)', bikes.map(b => [b.id, b.name]))}${fld.col('myBike.frame', 'Colore del telaio')}
+          <label class="opt"><input type="checkbox" id="bkFade" ${my.fade ? 'checked' : ''}><span><b>Sfumato</b><br>Il colore passa a un secondo colore verso il dietro.</span></label><div id="bkFadeCol" ${my.fade ? '' : 'hidden'}>${fld.col('myBike.fade', 'Colore della sfumatura')}</div>
+          ${fld.col('myBike.accent', 'Scritte e dettagli')}${fld.sel('myBike.cockpit', 'Manubrio', Object.entries(COCKPITS))}
+          <h3>Ruote e componenti</h3>${fld.sel('myBike.wheels', 'Ruote', rimOpts)}${fld.sel('myBike.tyre', 'Copertoni', Object.entries(TYRES))}${fld.sel('myBike.group', 'Gruppo', Object.entries(GROUPS))}${fld.sel('myBike.groupColor', 'Colore del gruppo', Object.entries(GROUP_COLORS).map(([k, v]) => [k, v[0]]))}${fld.col('myBike.saddle', 'Sella')}${fld.col('myBike.tape', 'Nastro del manubrio')}
+          <h3>Accessori</h3>${fld.sel('myBike.bottles', 'Borracce', [[0, 'Nessuna'], [1, 'Una'], [2, 'Due']])}<div id="bkBotCol" ${+my.bottles > 0 ? '' : 'hidden'}>${fld.col('myBike.bottleColor', 'Colore delle borracce')}</div>
+          ${fld.chk('myBike.computer', 'Ciclocomputer sull’attacco', 'In visuale in sella mostra i tuoi dati veri.')}${fld.chk('myBike.pump', 'Pompa sotto l’orizzontale')}${fld.chk('myBike.bag', 'Borsa sottosella')}
+          <div class="rowb"><button class="mc small" data-act="myBikeReset">RIMETTI LA MIA PROPEL</button></div>`
+          : `${fld.col('bikeColor.frame', 'Colore telaio')}${fld.col('bikeColor.accent', 'Colore dettagli e ruote')}${fld.sel('bikeColor.deep', 'Ruote', [[-1, 'Quelle originali'], ...rimOpts])}
+          <div class="rowb"><button class="mc small" data-act="bikeReset">COLORI ORIGINALI</button></div><p class="hint">Le bici del catalogo hanno livrea e componenti tipici del modello. Gruppo, sella, nastro, copertoni e accessori si scelgono su «${esc(MINE_NAME)}».</p>`;
+        const pv = api.bikeView3d() ? `<canvas id="bkView" class="bkview" tabindex="0" aria-label="Anteprima 3D della bici: trascina o usa le frecce per girarla"></canvas><button class="mc small" data-act="bkRider" id="bkRiderBtn">TOGLI IL CICLISTA</button><p class="hint">Trascina per girarla.</p>`
+          : `<canvas id="pvRider" width="56" height="72"></canvas>`;
+        return `<h2>Bici</h2><div class="split2"><div>${sel}<div class="note" id="bkPerf">${perfHtml()}</div>${ed}<p class="hint">Marche e modelli indicano solo la forma e i colori tipici della livrea: nessun logo ufficiale.</p></div>
+        <div class="pv sticky">${pv}</div></div>
         <h2>Ruota</h2><label class="f">Misura<select id="wheelSel">${WHEELS.map(([mm, n]) => `<option value="${mm}" ${+S.wheelMm === mm ? 'selected' : ''}>${esc(n)} · ${mm} mm</option>`).join('')}<option value="custom" ${WHEELS.some(w => w[0] === +S.wheelMm) ? '' : 'selected'}>Altra misura (scrivila sotto)</option></select></label>
         ${fld.num('wheelMm', 'Circonferenza esterna della ruota (mm)', { min: 1000, max: 2600, step: 1, hint: 'Di serie 2136 mm (700x28C). Serve a calcolare la velocità reale dai giri della ruota del trainer.' })}
-        <div class="note">Velocità reale ora: <b id="realSrc">${esc(api.realSource())}</b>. Se il Suito-T non manda i giri ruota, uso la velocità che calcola lui.</div>`,
+        <div class="note">Velocità reale ora: <b id="realSrc">${esc(api.realSource())}</b>. Se il Suito-T non manda i giri ruota, uso la velocità che calcola lui.</div>`;
+      },
       computer: () => { const pages = api.ccPages(), ids = api.ccFields(); return `<h2>Ciclocomputer</h2>${fld.chk('ccCorner', 'Riquadro a schermo', 'Un piccolo ciclocomputer sullo schermo di gara. Clic sopra o tasto C per cambiare pagina.')}${fld.chk('ccBar', 'Sul manubrio (vista in 1ª persona)', 'Si vede sulla bici quando usi la visuale in prima persona (tasto V).')}
         <h2>Pagine e valori</h2><p class="hint">Ogni pagina ha da 4 a 6 valori. Scegli tu quali.</p>
         ${pages.map((p, pi) => `<div class="ccp"><b>PAGINA ${pi + 1}</b><div class="ccsel">${p.map((f, fi) => `<select data-cc="${pi}:${fi}" aria-label="Valore ${fi + 1} pagina ${pi + 1}">${ids.map(([id, n]) => `<option value="${id}" ${id === f ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`).join('')}</div>
@@ -192,6 +208,7 @@ export function createScreens(api) {
       <div class="nav">${back('home', '← FATTO')}<span></span></div></div>`;
     root.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; settings(); });
     bindSettings(); wire();
+    const bv = $('bkView'); if (bv) bview = api.bikeView(bv);
     if (tab === 'dati') { $('folderSlot').appendChild($('folderBox')); $('cloudSlot').appendChild($('cloudBox')); api.cloudUi && api.cloudUi(); api.folderUi && api.folderUi(); }
     if (tab === 'debug') { dbgRefresh(); const c = root.querySelector('[data-k="debug"]'); if (c) c.addEventListener('change', () => setTimeout(dbgRefresh, 500)); }
     preview(); wkg();
@@ -206,15 +223,24 @@ export function createScreens(api) {
     box.querySelectorAll('[data-run]').forEach(b => { b.onclick = () => api.dbgRun(b.dataset.run); });
   }
   const wkg = () => { const n = $('wkgNote'); if (!n) return; const w = +api.S.weight, f = api.ftp(); n.innerHTML = w > 0 ? `Con la FTP di riferimento (${f} W): <b>${(f / w).toFixed(2)} W/kg</b>.` : 'Inserisci il peso per vedere i W/kg.'; };
-  const preview = () => { const c = $('pvRider'); if (c) api.previewRider(c); };
+  const preview = () => { const c = $('pvRider'); if (c) api.previewRider(c); if (bview) bview.update(); const pn = $('bkPerf'); if (pn) pn.innerHTML = perfHtml(); };
+  /** prestazioni della bici in uso rispetto alla Propel di Elia (stessi watt): famiglia, ruote e km/h in più o in meno */
+  function perfHtml() {
+    const sp = api.bikeSpec(), d = api.bikeDelta(), fam = FAMILIES[sp.shape && sp.shape.fam] || FAMILIES.aero, rim = RIMS[sp.deep] || RIMS[3];
+    const kmh = x => Math.abs(x) < 0.05 ? 'uguale' : (x > 0 ? '+' : '−') + Math.abs(x).toFixed(1).replace('.', ',') + ' km/h';
+    return `<b>${esc(fam.name)}</b> · ${esc(rim.name.toLowerCase())}<br>Rispetto alla tua Propel: in pianura a 250 W <b>${kmh(d.flat)}</b>, in salita al 7% a 300 W <b>${kmh(d.climb)}</b>. I watt restano i tuoi: cambiano velocità e distanza (anche nel .FIT).`;
+  }
+  /** colore più scuro (sfumatura di partenza) */
+  const darker = (hex, k = 0.35) => { const n = parseInt(String(hex || '#888888').slice(1), 16) || 0; return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * k).toString(16).padStart(2, '0')).join(''); };
   function bindSettings() {
     const pane = $('setPane'); if (!pane) return;
     pane.querySelectorAll('[data-k]').forEach(el => {
       const k = el.dataset.k; if (k === '__brand') { el.onchange = () => { const first = api.bikes().find(b => b.name.split(' ')[0] === el.value); if (first) { api.S.bike = first.id; apply('bike'); settings(); } }; return; }
-      const h = () => { let v = el.type === 'checkbox' ? el.checked : el.dataset.t === 'n' ? (el.value === '' ? 0 : +el.value) : el.value; if (k === 'bikeColor.deep' || k === 'quality') v = +v; if (k === 'wheelMm') v = Math.min(2600, Math.max(1000, +v || 2136)); if (k === 'ftp') v = v > 0 ? Math.min(600, Math.max(50, v)) : 0; if (k === 'weight') v = Math.min(300, Math.max(0, v)); if (k === 'height' || k === 'hrMax') v = Math.min(250, Math.max(0, v)); setPath(api.S, k, v); const lab = $('v_' + k.replace('.', '_')); if (lab) lab.textContent = v; apply(k); preview(); wkg(); };
+      const h = () => { let v = el.type === 'checkbox' ? el.checked : el.dataset.t === 'n' ? (el.value === '' ? 0 : +el.value) : el.value; if (k === 'bikeColor.deep' || k === 'quality' || k === 'myBike.wheels' || k === 'myBike.bottles') v = +v; if (k === 'wheelMm') v = Math.min(2600, Math.max(1000, +v || 2136)); if (k === 'ftp') v = v > 0 ? Math.min(600, Math.max(50, v)) : 0; if (k === 'weight') v = Math.min(300, Math.max(0, v)); if (k === 'height' || k === 'hrMax') v = Math.min(250, Math.max(0, v)); setPath(api.S, k, v); const lab = $('v_' + k.replace('.', '_')); if (lab) lab.textContent = v; apply(k); if (k === 'bike') { settings(); return; } if (k === 'myBike.bottles') { const b = $('bkBotCol'); if (b) b.hidden = !(v > 0); } preview(); wkg(); };
       el.addEventListener(el.type === 'range' || el.type === 'color' || el.type === 'text' || el.type === 'number' ? 'input' : 'change', h);
     });
     pane.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { setPath(api.S, b.dataset.sw, b.dataset.v); apply(b.dataset.sw); settings(); });
+    const fd = $('bkFade'); if (fd) fd.onchange = () => { const m = api.S.myBike; m.fade = fd.checked ? darker(m.frame) : ''; apply('myBike.fade'); const w = $('bkFadeCol'); if (w) { w.hidden = !fd.checked; const i = w.querySelector('input'); if (i && fd.checked) i.value = m.fade; } preview(); };
     const ws = $('wheelSel'); if (ws) ws.onchange = () => { if (ws.value === 'custom') { const i = pane.querySelector('[data-k="wheelMm"]'); if (i) i.focus(); } else { api.S.wheelMm = +ws.value; apply('wheelMm'); settings(); } };
     pane.querySelectorAll('[data-cc]').forEach(sel => sel.onchange = () => { const [pi, fi] = sel.dataset.cc.split(':').map(Number), pages = api.ccPages(); if (pages[pi] && pages[pi][fi] != null) { pages[pi][fi] = sel.value; api.ccSet(pages); } });
     const ids = () => api.ccFields().map(f => f[0]);
@@ -227,7 +253,9 @@ export function createScreens(api) {
   }
   function apply(k) { api.saveS(); api.applySettings(k); }
   function act(a) {
-    if (a === 'bikeReset') { Object.assign(api.S.bikeColor, { frame: '', accent: '', deep: -1 }); apply('bikeColor'); settings(); }
+    if (a === 'bkRider') { if (bview) { const on = bview.toggleRider(), b = $('bkRiderBtn'); if (b) b.textContent = on ? 'TOGLI IL CICLISTA' : 'METTI IL CICLISTA'; } }
+    else if (a === 'myBikeReset') { api.S.myBike = { ...MY_DEFAULT }; apply('myBike'); settings(); }
+    else if (a === 'bikeReset') { Object.assign(api.S.bikeColor, { frame: '', accent: '', deep: -1 }); apply('bikeColor'); settings(); }
     else if (a === 'imgDel') { api.S.kit.img = null; apply('kit.img'); settings(); }
     else if (a === 'ccAddPage') { const pages = api.ccPages(); if (pages.length < 6) pages.push(['w', 'cad', 'hr', 'kmh']); api.ccSet(pages); settings(); }
     else if (a === 'ccReset') { api.ccSet(null); settings(); }

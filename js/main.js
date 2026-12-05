@@ -4,7 +4,9 @@ import { parsePlan, pickSession, localISODate, DEFAULT_FTP, LIMITS, validSession
 import { coachTextToPlanText } from './coachplan.js';
 import { Session } from './session.js';
 import { ERG_CFG } from './erg.js';
-import { speedFor } from './physics.js';
+import { riderSpeed, setBikePerf, bikePerf } from './physics.js';
+import { perfOf, perfDelta, MINE, MINE_NAME } from './bikes.js';
+import { bikeView } from './bikeview.js';
 import { BleTrainer, BleHr, bleAvailable, WheelSpeed } from './ble.js';
 import { CycloTracker, FIELDS, FIELD_IDS, DEFAULT_PAGES, parsePages, serializePages, readFields } from './computer.js';
 import { SimTrainer, SimHr } from './sim.js';
@@ -136,7 +138,7 @@ function loadPlanText(text, persist = true, internal = false) {
 const autoPauseFor = noErg => S.autoPause ? (noErg ? 5 : 60) : 1e9;
 const newSession = (plan, ftp, extra = {}) => new Session(plan, ftp, { autoPauseSec: autoPauseFor(extra.noErg), waitStart: A.mode !== 'keys', ...extra });
 function setSession(sess, p) {
-  A.session = sess; G.setWorkoutTerrain(A.mode === 'plan' || A.mode === 'test'); G.setProfile(p, A.ftp, speedFor);      // strada 3D e ambienti seguono il workout (patch «mondo»); gioco e pedalata libera no
+  A.session = sess; G.setWorkoutTerrain(A.mode === 'plan' || A.mode === 'test'); G.setProfile(p, A.ftp, riderSpeed);      // strada 3D e ambienti seguono il workout (patch «mondo»); gioco e pedalata libera no
   D.log('session.new', { id: p.id, title: p.title, type: p.type, steps: p.steps.length, total: p.total, ftp: A.ftp, mode: A.mode });
   A.gain = 0; A.log = []; $('log').innerHTML = ''; A.doneShown = false; A.pg = []; coach.reset();
   syncTrainerFtp();
@@ -424,7 +426,15 @@ function downloadFit(sess) {
     if (!sess && s.done) store.del(RUN_KEY);
   } catch (e) { toast('FIT: ' + e.message); }
 }
-function setBike(id) { const b = G.setBike(id); store.set('ciclomulino.bike', b.id); S.bike = b.id; saveS(); $('bikeSel').value = b.id; $('bikeName').textContent = b.name; }
+/** bici in uso (v29): forma, colori e componenti da disegnare + prestazioni per la velocità; se l'aria o il peso cambiano, le durate stimate
+ *  del piano (step a distanza) si rifanno con la bici nuova (non durante una seduta) */
+function useBike(id) {
+  const sp = G.setBike(id, S.bikeColor, S.myBike), old = bikePerf(), p = setBikePerf(perfOf(sp));
+  $('bikeName').textContent = sp.name; $('bikeSel').value = sp.id; store.set('ciclomulino.bike', sp.id);
+  if ((old.cda !== p.cda || old.dm !== p.dm) && A.plan) rebuildPlan();
+  return sp;
+}
+function setBike(id) { const b = useBike(id); S.bike = b.id; saveS(); }
 function toggleSound() { Au.setOn(!Au.AUDIO.on); S.sound = Au.AUDIO.on; saveS(); $('btnSound').textContent = Au.AUDIO.on ? '🔊 SUONI: ON' : '🔇 SUONI: OFF'; }
 
 $('btnMenu').onclick = () => { const mn = $('menu'); mn.hidden = !mn.hidden; $('btnMenu').setAttribute('aria-expanded', String(!mn.hidden)); };
@@ -960,9 +970,8 @@ function applyStyle() {
 }
 function applySettings() {
   coach.name = S.name || '';
-  const V = G.V, b = S.bikeColor; V.kit = { ...S.kit };
-  V.bikeC = (b.frame || b.accent || b.deep >= 0) ? { ...(b.frame ? { frame: b.frame } : {}), ...(b.accent ? { accent: b.accent } : {}), ...(b.deep >= 0 ? { deep: b.deep } : {}) } : null;
-  const bk = G.setBike(S.bike); $('bikeName').textContent = bk.name; $('bikeSel').value = bk.id; store.set('ciclomulino.bike', bk.id);
+  const V = G.V; V.kit = { ...S.kit };
+  useBike(S.bike);
   if ((V.traffic !== S.traffic || V.hazards !== S.hazards) && w3 && w3.ok) w3.clearWorld();
   V.traffic = S.traffic; V.hazards = S.hazards; V.gestures = S.gestures;
   Au.setOn(S.sound); Au.setVolume(S.vol); Au.AUDIO.ambient = S.ambient; $('vol').value = S.vol; $('btnSound').textContent = S.sound ? '🔊 SUONI: ON' : '🔇 SUONI: OFF';
@@ -1026,7 +1035,7 @@ function startTutorial() {
   runTutorial(T, { onEnd: () => { menuOpen(false); document.body.dataset.screen = A.screen; S.tutorialDone = true; saveS(); } });
 }
 function openWizard() {
-  runWizard({ S, save: saveS, bikes: G.BIKES.map(b => ({ id: b.id, name: b.name })), msReady: !!MS_CLIENT_ID,
+  runWizard({ S, save: saveS, bikes: [{ id: MINE, name: MINE_NAME }, ...G.BIKES.map(b => ({ id: b.id, name: b.name }))], msReady: !!MS_CLIENT_ID,
     actions: { loginMs: async () => { S.clientId = (document.getElementById('wzCid') ? document.getElementById('wzCid').value.trim() : S.clientId); saveS(); await msLogin(); },
       simulator: () => { if (!A.sim) toggleSim(); }, testSound: () => { Au.unlock(); Au.horn(0, 1); setTimeout(() => Au.chirp(0), 900); },
       setBike, setSound: on => { S.sound = on; Au.setOn(on); $('btnSound').textContent = on ? '🔊 SUONI: ON' : '🔇 SUONI: OFF'; }, startTutorial, applyNow: () => applySettings(), onClose: () => { applySettings(); } } });
@@ -1038,8 +1047,8 @@ w3 = new World3D($('scene3d')); w3.onFail = () => toast('Il 3D ha avuto un probl
 loadRoutes();
 // sito installabile e utilizzabile offline (solo su https o localhost)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { /* senza SW l'app funziona lo stesso */ });
-setBike(store.get('ciclomulino.bike') || S.bike || 'propel');
-$('bikeSel').innerHTML = G.BIKES.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join(''); $('bikeSel').value = G.BIKES[G.V.bike].id;
+$('bikeSel').innerHTML = `<option value="${MINE}">${esc(MINE_NAME)}</option>` + G.BIKES.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+useBike(S.bike || MINE);      // v29: conta la bici delle impostazioni (la copia vecchia in 'ciclomulino.bike' resta solo come specchio)
 loadMine();
 { const saved = store.get('ciclomulino.plan'); if (saved) loadPlanText(saved, false); else rebuildPlan(); }
 if (!A.plan) logEv('Carica piano-app.json per iniziare');
@@ -1053,7 +1062,9 @@ const api = {
   dbgStats: () => D.rec.stats(), dbgDownload, dbgMark, dbgPanel: dbgPanelToggle, dbgRuns: () => D.idbRuns(), dbgNote: t => { D.log('note', { text: String(t || '').slice(0, 500) }); toast('Nota aggiunta al log'); },
   dbgRun: async id => { const text = await D.idbRead(id); if (!text) { toast('Log vuoto o non trovato'); return; } download('open-trainer-debug-' + id + '.jsonl', text, 'application/x-ndjson'); },
   dbgClear: async () => { const n = await D.idbClear(); toast(n + ' log cancellati dal browser'); return n; },
-  bikes: () => G.BIKES.map(b => ({ id: b.id, name: b.name })), patterns: () => G.PATTERNS, emblems: () => G.EMBLEMS, previewRider: c => G.previewRider(c),
+  bikes: () => G.BIKES.map(b => ({ id: b.id, name: b.name })), bikeSpec: () => G.curBike(), bikeDelta: () => perfDelta(G.curBike()),
+  bikeView3d: () => !!(w3 && w3.ok) && S.style !== 'hd2d', bikeView: c => bikeView(c, { style: S.style }),      // anteprima 3D solo dove il ciclista è 3D (in HD-2D è a pixel)
+  patterns: () => G.PATTERNS, emblems: () => G.EMBLEMS, previewRider: c => G.previewRider(c),
   routes: () => A.routes, currentRoute: () => (A.route ? A.route.id : 'auto'), applyRoute: id => applyRoute(id, true),
   places: () => { if (!A.route) return []; const seen = new Set(); return A.route.places.filter(p => !seen.has(p.n) && seen.add(p.n)); },
   setStart: d => { A.startDist = d; G.V.dist = d; },

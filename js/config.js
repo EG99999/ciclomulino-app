@@ -7,10 +7,20 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-05 ps2-1';
+export const BUILD = '2026-12-05 bici-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 28;
+export const VERSION = 29;
 export const NOVITA = [
+  { v: 29, data: '2026-12-05', voci: [
+    '«La mia bici» in cima all’elenco: la tua Giant Propel rossa con ruote medie, gruppo SRAM nero, due borracce nere, ciclocomputer, pompa e borsetta sottosella',
+    'Su «La mia bici» si cambia tutto: forma (modello), colore e sfumatura, scritte, manubrio, ruote, copertoni col fianco marrone, gruppo e colore, sella, nastro, borracce, ciclocomputer, pompa e borsetta',
+    'Ogni bici ha la sua forma in 3D: aero, da salita, tuttofare ed endurance, con qualche dettaglio del modello vero; anche i ciclisti che incontri per strada',
+    'Cinque bici endurance nuove in fondo all’elenco: Giant Defy, Trek Domane, Specialized Roubaix, Canyon Endurace, Cannondale Synapse',
+    'La bici conta, ma poco come nella realtà: con la tua Propel tutto come prima; una bici da salita perde circa mezzo km/h in pianura e guadagna un decimo al 7%, le ruote alte aiutano in pianura. I watt restano i tuoi: cambiano velocità, distanza (anche nel .FIT) e la durata degli step a distanza',
+    'Scheda Bici: anteprima 3D nello stile che usi, la giri trascinandola e puoi togliere il ciclista; sotto la scelta vedi quanto va più forte o più piano della tua Propel',
+    'Il ciclista siede sulla sella e tiene le mani sulle leve (a uovo sulla parte bassa del manubrio); ruote, pedivelle, catena e cambio veri',
+    'Visuale in sella: manubrio, nastro e attacco coi colori della tua bici; il ciclocomputer c’è solo se l’hai scelto',
+    'Alla prima apertura di questa versione «La mia bici» diventa la bici in uso, poi resta quella che scegli'] },
   { v: 28, data: '2026-12-05', voci: [
     'Nuovo stile «PS2» (tasto 6): le forme del Realistico come in un gioco PlayStation 2, con l’immagine un po’ morbida, la foschia in lontananza e i colori un po’ slavati, sempre di giorno',
     'Nella prima configurazione si possono scegliere anche Realistico e PS2'] },

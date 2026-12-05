@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Gatti Elia
 // Lettura e validazione di piano-app.json. I valori (watt, range, durate) vengono sempre dal file del coach.
-import { speedFor } from './physics.js';
+import { riderSpeed as speedFor } from './physics.js';   // stime di durata e distanza con la bici del ciclista (v29)
 
 export const DEFAULT_FTP = 271;      // FTP di riferimento (CLAUDE.md), usata solo se il file non la indica
 export const REST_W = 50;            // "rest = carico minimo, circa 50 W" (indicazioni del coach)

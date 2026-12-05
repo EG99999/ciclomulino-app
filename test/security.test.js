@@ -25,7 +25,7 @@ test('impostazioni importate: nessun testo pericoloso arriva alle schermate', ()
   assert.equal(d.weight, DEFAULTS.weight); assert.equal(d.hrMax, DEFAULTS.hrMax); assert.equal(d.clientId, ''); assert.equal(d.planMode, DEFAULTS.planMode);
   assert.equal(d.kit.jersey, DEFAULTS.kit.jersey); assert.equal(d.kit.jersey2, DEFAULTS.kit.jersey2); assert.equal(d.kit.emblemColor, DEFAULTS.kit.emblemColor);
   assert.ok(!/[<>"&]/.test(d.kit.text)); assert.equal(d.kit.emblem, DEFAULTS.kit.emblem); assert.equal(d.kit.pattern, DEFAULTS.kit.pattern); assert.equal(d.kit.img, null);
-  assert.equal(d.bikeColor.frame, ''); assert.equal(d.bikeColor.accent, ''); assert.equal(d.bikeColor.deep, 2);     // massimo 2 = «Lenticolare»: la UI lo offre
+  assert.equal(d.bikeColor.frame, ''); assert.equal(d.bikeColor.accent, ''); assert.equal(d.bikeColor.deep, 3);     // massimo 3 = «Profilo medio» (v29): la UI offre 0-3
   assert.equal(d.lastPick.kind, DEFAULTS.lastPick.kind); assert.equal(d.lastPick.route, ''); assert.equal(d.lastPick.sessId, ''); assert.equal(d.lastPick.start, 0);
   // nessuna stringa, in nessun punto, contiene i simboli con cui si chiude un attributo HTML o si apre un tag
   const strings = []; (function walk(v) { if (typeof v === 'string') strings.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(d);

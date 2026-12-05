@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Gatti Elia
 // Motore della seduta: avanzamento step, setpoint ERG, statistiche, registrazione per il FIT.
 import { Erg, ramp, ERG_CFG } from './erg.js';
-import { speedFor } from './physics.js';
+import { riderSpeed } from './physics.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -139,8 +139,8 @@ export class Session {
     if (active) {
       this.t += dt; this.stepT += dt; this.rampT += dt;
       this.grade = s.grade != null ? s.grade : (grade != null ? grade : s.slope);   // pendenza forzata dal coach > percorso reale > generata dal workout
-      const tgt = speedFor(power, this.grade, 1 - clamp(draft, 0, 0.3));   // inerzia: in accelerazione segue in ~1 s; smettendo di pedalare prosegue e rallenta (almeno 0,35 m/s² e circa 2,5 s di costante), poi si ferma
-      this.vSolo = draft > 0 ? speedFor(power, this.grade) : tgt;      // la velocità che avresti da solo, senza scia né frenata (al traffico serve per decidere se sorpassare: chi ti tira non lo superi solo perché in scia vai più forte)
+      const tgt = riderSpeed(power, this.grade, 1 - clamp(draft, 0, 0.3));   // inerzia: in accelerazione segue in ~1 s; smettendo di pedalare prosegue e rallenta (almeno 0,35 m/s² e circa 2,5 s di costante), poi si ferma
+      this.vSolo = draft > 0 ? riderSpeed(power, this.grade) : tgt;      // la velocità che avresti da solo, senza scia né frenata (al traffico serve per decidere se sorpassare: chi ti tira non lo superi solo perché in scia vai più forte)
       const was = this.speed;
       if (tgt >= this.speed) this.speed += (tgt - this.speed) * (1 - Math.exp(-dt / 1.0)); else this.speed = Math.max(tgt, this.speed - Math.max(0.35, (this.speed - tgt) / 2.5) * dt);
       // frenata virtuale (Elia, 4 dic 2026): dietro a ciò che non si può superare si rallenta in fretta (5 m/s²) fino alla velocità permessa; i watt non cambiano, solo km/h e distanza

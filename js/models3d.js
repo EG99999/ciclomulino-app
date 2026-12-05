@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Gatti Elia
 // Modelli 3D a blocchi (scatole colorate) e sprite pixel-art per i 4 stili. Richiede THREE (js/vendor/three.min.js).
 import { hsh, casaDims, CHURCH } from './layout3d.js';
+import { buildBike } from './bike3d.js';
+import { resolveBike } from './bikes.js';
 
 /* ---------- geometria unita: tante scatole in una sola mesh ---------- */
 export class Merger {
@@ -275,9 +277,9 @@ function roundBox(w, h, d) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ix = clamp(x, -hw, hw), iy = clamp(y, -hh, hh), iz = clamp(z, -hd, hd), l = Math.hypot(x - ix, y - iy, z - iz);
     if (l < 1e-9) continue; const nx = (x - ix) / l, ny = (y - iy) / l, nz = (z - iz) / l; P.setXYZ(i, ix + nx * r, iy + ny * r, iz + nz * r); N.setXYZ(i, nx, ny, nz);
   }
-  g.translate(0, h / 2, 0); rbCache.set(key, g); return g;
+  g.translate(0, h / 2, 0); g.userData.keep = true; rbCache.set(key, g); return g;      // keep: condivisa, l'anteprima della bici non la butta
 }
-export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; return matCache[k] || (matCache[k] = SMOOTH ? new THREE.MeshPhongMaterial({ color: c, shininess: 24, specular: 0x202020 }) : new THREE.MeshLambertMaterial({ color: c })); };
+export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; if (matCache[k]) return matCache[k]; const m = matCache[k] = SMOOTH ? new THREE.MeshPhongMaterial({ color: c, shininess: 24, specular: 0x202020 }) : new THREE.MeshLambertMaterial({ color: c }); m.userData.keep = true; return m; };
 export function part(w, h, d, color, x, y, z, parent) { let g; if (SMOOTH) g = roundBox(w, h, d); else { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); } const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
 /** ombra finta (disco scuro sotto i piedi): con le ombre vere del Realistico si nasconde (userData.blob) */
 export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.userData.blob = true; parent.add(m); return m; }
@@ -383,41 +385,71 @@ export function pedMesh(shirt, dog) {
 // trattore largo 1,9 m (prima 2,9): sulla corsia 0.82 resta sulla strada, fuori dal marciapiede dei pedoni
 export function tractorMesh() { const g = new THREE.Group(); part(1.6, 1.0, 3.2, 0xc8301e, 0, 0.7, 0, g); part(1.4, 1.2, 1.4, 0x8ab4c8, 0, 1.7, -0.5, g); for (const sx of [-0.8, 0.8]) { part(0.3, 1.4, 1.4, 0x1a1a22, sx, 0, -0.9, g); part(0.3, 0.9, 0.9, 0x1a1a22, sx, 0, 1.1, g); } blob(2.2, g); return g; }
 /** bici da corsa vista da dietro (colori della bici) con ciclista; ritorna gruppo con userData per animare */
+/* ---------- ciclista e bici (v29: bici vera da bike3d.js, braccia con il gomito che arrivano alle leve) ---------- */
+const vmat = () => { if (matCache.__v) return matCache.__v; const m = matCache.__v = SMOOTH ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 36, specular: 0x2a2a2a }) : new THREE.MeshLambertMaterial({ vertexColors: true }); m.userData.keep = true; return m; };
+const bikeCache = new Map();
+/** geometrie della bici (condivise fra i ciclisti con la stessa bici e lo stesso stile: i mezzi tolti dalla strada non le buttano via) */
+function bikeGeos(spec) {
+  const key = (SMOOTH ? 'S' : 'B') + JSON.stringify(spec); let r = bikeCache.get(key); if (r) return r;
+  const b = buildBike(spec, SMOOTH), G = d => { if (!d) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.c, 3)); g.setIndex(d.i); g.userData.keep = true; return g; };
+  r = { b, frame: G(b.frame), bottle: G(b.bottle), wheels: b.wheels.map(G), cranks: b.cranks.map(G) };
+  if (bikeCache.size > 120) bikeCache.clear(); bikeCache.set(key, r); return r;
+}
+const hexOf = c => c && c.isColor ? '#' + c.getHexString() : typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c;
+/** braccia: spalla nel busto, omero e avambraccio (m); la mano arriva alle leve (seduti, in piedi) o alla parte bassa della piega (a uovo) */
+export const ARM = { L1: 0.31, L2: 0.31, sh: [0.62, 0.02] };
+export function reach(u, low = false) {
+  const T = u.torso, tg = low ? u.drops : u.hoods; if (!T || !tg || !u.armL || !u.armL.userData.fore) return;
+  const { L1, L2 } = ARM, rx = T.rotation.x, c = Math.cos(rx), s = Math.sin(rx), dy = tg[0] - T.position.y, dz = tg[1] - T.position.z;
+  let ty = dy * c + dz * s - ARM.sh[0], tz = -dy * s + dz * c - ARM.sh[1], d = Math.hypot(ty, tz);
+  const dm = L1 + L2 - 0.004; if (d > dm) { ty *= dm / d; tz *= dm / d; d = dm; }        // troppo lontano: braccio teso verso la leva
+  const base = Math.atan2(-tz, -ty), al = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
+  let best = null;
+  for (const sg of [1, -1]) { const th = base + sg * al, ey = -Math.cos(th) * L1, ez = -Math.sin(th) * L1, wy = (ey + ARM.sh[0]) * c - (ez + ARM.sh[1]) * s; if (!best || wy < best.wy) best = { th, ey, ez, wy }; }   // gomito in basso
+  const fo = Math.atan2(-(tz - best.ez), -(ty - best.ey)) - best.th, inw = Math.asin(clamp((0.3 - (u.hx || 0.21)) / Math.max(0.3, d), -0.5, 0.5));
+  u.armL.rotation.set(best.th, 0, inw); u.armR.rotation.set(best.th, 0, -inw); u.armL.userData.fore.rotation.set(fo, 0, 0); u.armR.userData.fore.rotation.set(fo, 0, 0);
+}
+/** braccio dritto (gesti: saluto, bere…) */
+export const straight = a => { if (a && a.userData.fore) a.userData.fore.rotation.set(0, 0, 0); };
+/** pose del busto: [piega in avanti, altezza, avanti/indietro]; in piedi più chinato di prima così le mani restano sulle leve */
+export const POSE = { sit: [0.62, 0.95, -0.3], stand: [0.75, 1.05, 0], sprint: [0.85, 1.05, 0.02], tuck: [0.95, 0.92, -0.24] };      // seduti sulla sella vera (prima 15 cm più avanti)
+export function pose(u, mode) { const p = POSE[mode] || POSE.sit; u.torso.rotation.x = p[0]; u.torso.position.set(0, p[1], p[2]); reach(u, mode === 'tuck'); }
+/** ciclista sulla sua bici. o.bike = bici completa (bikes.js resolveBike); senza, una tuttofare coi colori frame/accent/deep */
 export function bikerMesh(o) {
-  const { shirt, jersey2, shorts, helmet, skin, frame, accent, deep = 0, scale = 1, backTex = null } = o;
+  const { shirt, jersey2, shorts, helmet, skin, scale = 1, backTex = null } = o;
+  const spec = o.bike || { ...resolveBike('tarmac'), frame: hexOf(o.frame) || '#888888', accent: hexOf(o.accent) || '#222222', deep: o.deep >= 0 && o.deep <= 3 ? o.deep : 0 };
   const g = new THREE.Group(), legs = [], lean = new THREE.Group(); g.add(lean);
-  const rim = deep >= 2 ? 0.34 : deep ? 0.18 : 0.1;
-  const wheels = [];                                                                                                                 // ruote vere: pneumatico a ciambella, cerchio colorato, raggi che girano
-  for (const z of [-0.78, 0.78]) {
-    const w = new THREE.Group(); w.position.set(0, 0.43, z);
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035 + rim * 0.12, SMOOTH ? 10 : 6, SMOOTH ? 40 : 18), pmat(0x15131f)); tire.rotation.y = Math.PI / 2; w.add(tire);
-    const rm = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.02 + rim * 0.05, SMOOTH ? 6 : 4, SMOOTH ? 40 : 18), pmat(accent)); rm.rotation.y = Math.PI / 2; w.add(rm);
-    for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.72, 0.02), pmat(0xc9c9d4)); sp.rotation.x = k * Math.PI / 3; w.add(sp); }
-    lean.add(w); wheels.push(w);
-  }
-  part(0.08, 0.1, 1.5, frame, 0, 0.62, 0, lean); part(0.08, 0.7, 0.08, frame, 0, 0.1, -0.25, lean); part(0.08, 0.5, 0.08, frame, 0, 0.55, 0.6, lean); part(0.3, 0.07, 0.4, 0x111111, 0, 0.9, -0.3, lean);
-  part(0.55, 0.05, 0.06, 0x22222e, 0, 1.1, 0.62, lean);                                                                         // manubrio
-  const torso = new THREE.Group(); torso.position.set(0, 0.95, -0.15); lean.add(torso); torso.rotation.x = 0.55;
+  const B = bikeGeos(spec), bk = B.b, R = bk.wheelR;
+  const fm = new THREE.Mesh(B.frame, vmat()); lean.add(fm);
+  let dtBottle = null; if (B.bottle) { dtBottle = new THREE.Mesh(B.bottle, vmat()); lean.add(dtBottle); }
+  const wheels = [];                                                                                                                 // ruote vere: copertone, cerchio, raggi e disco che girano
+  for (const [k, z] of [[0, bk.fa[1]], [1, bk.ra[1]]]) { const w = new THREE.Group(); w.position.set(0, R, z); w.add(new THREE.Mesh(B.wheels[k], vmat())); lean.add(w); wheels.push(w); }
+  const torso = new THREE.Group(); lean.add(torso);
   const faces = [pmat(shirt), pmat(shirt), pmat(shirt), pmat(shirt), pmat(shirt), backTex ? new THREE.MeshLambertMaterial({ map: backTex }) : pmat(shirt)];
   const tg = new THREE.BoxGeometry(0.5, 0.7, 0.3); tg.translate(0, 0.35, 0); const tm = new THREE.Mesh(tg, faces); torso.add(tm);                // faccia 5 = dietro (-z)
   part(0.52, 0.2, 0.32, shorts, 0, -0.08, 0, torso);
   const head = new THREE.Group(); head.position.set(0, 0.72, 0.05); torso.add(head);
   part(0.22, 0.24, 0.22, skin, 0, 0, 0, head); part(0.3, 0.14, 0.3, helmet, 0, 0.2, 0, head); part(0.31, 0.05, 0.31, jersey2, 0, 0.17, 0, head);
-  const mkArm = sx => { const a = new THREE.Group(); a.position.set(sx, 0.62, 0.02); torso.add(a); part(0.13, 0.55, 0.13, shirt, 0, -0.55, 0, a); part(0.14, 0.12, 0.14, 0x1a1a1a, 0, -0.62, 0, a); a.rotation.x = -0.95; return a; };
+  const mkArm = sx => {
+    const a = new THREE.Group(); a.position.set(sx, ARM.sh[0], ARM.sh[1]); torso.add(a); part(0.13, ARM.L1 + 0.03, 0.13, shirt, 0, -ARM.L1, 0, a);
+    const f = new THREE.Group(); f.position.set(0, -ARM.L1, 0); a.add(f); part(0.12, ARM.L2, 0.12, shirt, 0, -ARM.L2 + 0.04, 0, f); part(0.14, 0.11, 0.14, 0x1a1a1a, 0, -ARM.L2 - 0.055, 0, f);
+    a.userData.fore = f; a.rotation.x = -0.95; return a;
+  };
   const armL = mkArm(-0.3), armR = mkArm(0.3);
-  // gambe vere (patch «movimento», dic 2026): coscia e stinco che seguono i pedali sul cerchio della pedivella (prima un blocco unico che oscillava)
+  // gambe vere (patch «movimento», dic 2026): coscia e stinco che seguono i pedali sul cerchio della pedivella
   const leg2 = [], cranks = [];
   for (const sx of [-0.14, 0.14]) {
     const th = new THREE.Group(); part(0.17, LEG.th, 0.17, shorts, 0, -LEG.th, 0, th); lean.add(th);
     const sh = new THREE.Group(); part(0.12, LEG.sh, 0.12, skin, 0, -LEG.sh, 0, sh); part(0.13, 0.1, 0.13, 0xf4f1ff, 0, -LEG.sh + 0.02, 0, sh); part(0.12, 0.07, 0.26, 0x1a1a1a, 0, -LEG.sh - 0.06, 0.05, sh); lean.add(sh);
-    const c = new THREE.Group(); c.position.set(sx * 0.75, LEG.bb[0], LEG.bb[1]); part(0.035, LEG.crank, 0.035, 0x2a2a33, 0, 0, 0, c); part(0.1, 0.02, 0.06, 0x111111, sx * 0.25, LEG.crank, 0, c); lean.add(c);
+    const c = new THREE.Group(); c.position.set(Math.sign(sx) * bk.crankX, LEG.bb[0], LEG.bb[1]); c.add(new THREE.Mesh(B.cranks[sx < 0 ? 1 : 0], vmat())); lean.add(c);   // lato catena: -x
     leg2.push({ th, sh, sx }); cranks.push(c);
   }
-  const bottle = part(0.1, 0.22, 0.1, 0x4bc4ff, 0.3, 0.1, 0.1, g); bottle.visible = false;
-  g.userData = { legs, leg2, cranks, torso, head, armL, armR, lean, bottle, wheels }; g.scale.setScalar(scale); blob(1.0, g); pedal(g.userData, 0); return g;
+  const bottle = part(0.075, 0.2, 0.075, spec.bottleColor || 0x4bc4ff, 0.3, 0.1, 0.1, g); bottle.visible = false;                      // borraccia in mano (gesto «bere»)
+  g.userData = { legs, leg2, cranks, torso, head, armL, armR, lean, bottle, dtBottle, wheels, wheelR: R * scale, hoods: bk.hoods, drops: bk.drops, hx: bk.hx };
+  g.scale.setScalar(scale); blob(1.0, g); pedal(g.userData, 0); pose(g.userData, 'sit'); return g;
 }
 /** misure delle gambe (m, nel gruppo della bici: y in alto, z avanti): coscia, stinco, pedivella, movimento centrale, anca seduti e in piedi */
-export const LEG = { th: 0.46, sh: 0.44, crank: 0.17, bb: [0.3, -0.2], hipSit: [0.95, -0.22], hipStand: [1.12, -0.08] };
+export const LEG = { th: 0.46, sh: 0.44, crank: 0.17, bb: [0.3, -0.2], hipSit: [0.97, -0.31], hipStand: [1.05, -0.07] };
 /** pedalata: pedivelle a ph (rad, 0 = pedale destro in alto, cresce in avanti) e ogni piede sul suo pedale, ginocchio in avanti; in piedi l'anca sale e va avanti */
 export function pedal(u, ph, stand = false) {
   if (!u || !u.leg2) return;

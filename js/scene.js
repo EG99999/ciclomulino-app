@@ -3,7 +3,8 @@
 // Mondo pixel: strada pseudo-3D con pendenze e curve, 4 ambienti che cambiano da soli,
 // traffico, pedoni, animali, uccelli, incroci, ciclista con inclinazione e gesti, visuale in prima persona.
 import { gradeOf } from './plan.js';
-import { speedFor } from './physics.js';
+import { speedFor, riderSpeed } from './physics.js';
+import { BIKES, resolveBike, MINE } from './bikes.js';
 import { stepTraffic, riderStep, SIZE as TSIZE, HOME, BODY } from './traffic.js';
 import { townSigns, townDecor, casaDims, sideRoads, sagratoOf, TOWN, CHURCH, SIGN, FLARE, flareW } from './layout3d.js';
 
@@ -57,30 +58,12 @@ export function initCanvas() {
   rc = document.createElement('canvas'); rc.width = 56; rc.height = 72; rctx = rc.getContext('2d');
 }
 
-/* ---------- bici da corsa (colori ispirati alle livree; nessun logo) ---------- */
-export const BIKES = [
-  { id: 'propel', name: 'Giant Propel Advanced', frame: '#1b1b21', accent: '#e8433a', deep: 1 },
-  { id: 'tarmac', name: 'Specialized Tarmac SL8', frame: '#d6232a', accent: '#111111', deep: 0 },
-  { id: 'madone', name: 'Trek Madone SLR', frame: '#17171c', accent: '#e63c2f', deep: 1 },
-  { id: 'dogma', name: 'Pinarello Dogma F', frame: '#1f4bd8', accent: '#e8e8f0', deep: 1 },
-  { id: 'supersix', name: 'Cannondale SuperSix EVO', frame: '#12a5a5', accent: '#111111', deep: 0 },
-  { id: 'tcr', name: 'Giant TCR Advanced', frame: '#15151a', accent: '#3ec46d', deep: 0 },
-  { id: 'v4rs', name: 'Colnago V4Rs', frame: '#c8102e', accent: '#f4f1ff', deep: 1 },
-  { id: 'aeroad', name: 'Canyon Aeroad', frame: '#ececf2', accent: '#16161c', deep: 1 },
-  { id: 'teammachine', name: 'BMC Teammachine', frame: '#b8322a', accent: '#16161c', deep: 0 },
-  { id: 'oltre', name: 'Bianchi Oltre', frame: '#3cc9c1', accent: '#ffffff', deep: 1 },
-  { id: 's5', name: 'Cervélo S5', frame: '#0e0e12', accent: '#e8b83a', deep: 1 },
-  { id: 'addict', name: 'Scott Addict RC', frame: '#e8e8ee', accent: '#f0c400', deep: 0 },
-  { id: 'filante', name: 'Wilier Filante', frame: '#e8791c', accent: '#1a1a20', deep: 1 },
-  { id: 'venge', name: 'Specialized Venge', frame: '#1c1c22', accent: '#e63c2f', deep: 1 },
-  { id: 'emonda', name: 'Trek Émonda', frame: '#e8e8ee', accent: '#d6232a', deep: 0 },
-  { id: 'ultimate', name: 'Canyon Ultimate', frame: '#2a3a8a', accent: '#f4f1ff', deep: 0 },
-  { id: 'r5', name: 'Cervélo R5', frame: '#c8102e', accent: '#16161c', deep: 0 },
-  { id: 'foil', name: 'Scott Foil', frame: '#16161c', accent: '#f0c400', deep: 1 },
-  { id: 'prince', name: 'Pinarello Prince', frame: '#d8b04a', accent: '#16161c', deep: 0 }
-];
-export const curBike = () => { const b = BIKES[V.bike] || BIKES[0]; return V.bikeC ? { ...b, ...V.bikeC } : b; };
-export function setBike(id) { const i = BIKES.findIndex(b => b.id === id); V.bike = i >= 0 ? i : 0; return BIKES[V.bike]; }
+/* ---------- bici da corsa: catalogo, «La mia bici», forme e prestazioni in bikes.js (v29); qui solo la bici in uso ---------- */
+export { BIKES };
+/** bici in uso, completa (forma, colori, componenti): V.bikeSpec la mette setBike; V.bikeSig cambia quando cambia qualcosa da ridisegnare */
+export const curBike = () => V.bikeSpec || (V.bikeSpec = resolveBike((BIKES[V.bike] || BIKES[0]).id));
+/** id = 'mine' (La mia bici, con `my`) o un modello del catalogo (con i colori cambiati in `bc`); V.bike = indice nel catalogo (-1 = la mia) */
+export function setBike(id, bc, my) { const sp = resolveBike(id, bc, my); V.bike = sp.id === MINE ? -1 : BIKES.findIndex(b => b.id === sp.id); V.bikeSpec = sp; V.bikeSig = JSON.stringify(sp); return sp; }
 
 /* ---------- palette degli ambienti ---------- */
 const TH = {
@@ -117,7 +100,7 @@ const stepGrade = s => clamp(s.grade != null ? s.grade : (s.slope || 0), -10, 14
 export const envClass = g => g >= 4.5 ? 'mountains' : g >= 2 ? 'hills' : g <= -1.5 ? null : 'country';
 /** pendenza (%) dello step in cui sarai alla distanza d e momento del piano (s) in cui ci arriverai, previsti da adesso */
 export function wkPredict(d) {
-  const tNow = clamp(V.prog || 0, 0, 1) * TOTAL, spd = s => Math.max(2, speedFor(s.mid || 150, stepGrade(s)));
+  const tNow = clamp(V.prog || 0, 0, 1) * TOTAL, spd = s => Math.max(2, riderSpeed(s.mid || 150, stepGrade(s)));
   let i = steps.findIndex(s => tNow >= s.start && tNow < s.start + s.dEst); if (i < 0) i = tNow <= 0 ? 0 : steps.length - 1;
   let s = steps[i], left = d - V.dist, t = tNow;
   if (left <= 0) return { g: stepGrade(s), t: tNow };
@@ -1206,9 +1189,9 @@ function paintRider() {
   const r = (px, py, w, h, col) => { x.fillStyle = col; x.fillRect(Math.round(px), Math.round(py), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))); };
   const K = V.kit, cx = 28, b = 70, jersey = K.jersey, dark = shade(K.jersey, 0.78);
   // ruota posteriore + telaio + sella
-  const rimW = bk.deep >= 2 ? 8 : bk.deep ? 6 : 4; r(cx - rimW / 2, b - 17, rimW, 17, '#15131f'); r(cx - rimW / 2, b - 17, 1, 17, bk.accent); r(cx - 1, b - 17, 1, 17, '#4a4a60');
+  const rimW = bk.deep === 2 ? 8 : bk.deep === 1 ? 6 : bk.deep === 3 ? 5 : 4; r(cx - rimW / 2, b - 17, rimW, 17, '#15131f'); if (bk.tyre === 'marrone') { r(cx - rimW / 2 - 1, b - 5, 1, 5, '#c08a50'); r(cx + rimW / 2, b - 5, 1, 5, '#c08a50'); }     // v29: copertoni col fianco marrone r(cx - rimW / 2, b - 17, 1, 17, bk.accent); r(cx - 1, b - 17, 1, 17, '#4a4a60');
   for (let i = 0; i < 4; i++) if ((Math.floor(V.phase * 3) + i) % 2) r(cx, b - 16 + i * 4, 1, 1, '#9a9ab0');
-  r(cx - 1, b - 30, 2, 14, bk.frame); r(cx - 4, b - 17, 1, 8, bk.frame); r(cx + 3, b - 17, 1, 8, bk.frame); r(cx - 3, b - 18, 6, 1, bk.accent); r(cx - 4, b - 30 + bob - lift * .3, 8, 2, '#111');
+  r(cx - 1, b - 30, 2, 14, bk.frame); r(cx - 4, b - 17, 1, 8, bk.frame); r(cx + 3, b - 17, 1, 8, bk.frame); r(cx - 3, b - 18, 6, 1, bk.accent); r(cx - 4, b - 30 + bob - lift * .3, 8, 2, bk.saddle || '#111'); if (bk.bag) r(cx - 2, b - 28 + bob - lift * .3, 4, 3, '#1d1d21');     // sella del colore scelto e borsetta
   r(cx - 1, b - 22, 2, 2, (Math.floor(V.time * 3) % 2) ? '#ff3030' : '#701010');   // fanalino
   // gambe
   const ty = b - 31 + bob - lift;
@@ -1233,7 +1216,7 @@ function paintRider() {
     if (gn === 'thumbs') r(cx + 8 + sw, torsoTop - 14 * gp, 1, 2, '#f0b890');
     if (gn === 'cheer' || gn === 'stretch') { r(cx - 9 + sw, torsoTop - 9 * up * gp + 3, 3, 12 + 9 * up * gp, jersey); r(cx - 9 + sw - wv, torsoTop - 12 * up * gp + 2, 4, 3, '#f0b890'); }
   } else if (gn === 'drink') {
-    armL(); r(cx + 6 + sw - 2 * gp, torsoTop + 3 - 8 * gp, 3, 12, jersey); r(cx + 3 + sw, torsoTop - 8 * gp - 1, 3, 6, '#4bc4ff'); r(cx + 3 + sw, torsoTop - 9 * gp - 2, 3, 2, '#ddd');
+    armL(); r(cx + 6 + sw - 2 * gp, torsoTop + 3 - 8 * gp, 3, 12, jersey); r(cx + 3 + sw, torsoTop - 8 * gp - 1, 3, 6, bk.bottleColor || '#4bc4ff'); r(cx + 3 + sw, torsoTop - 9 * gp - 2, 3, 2, '#ddd');
   } else if (gn === 'bell') { armL(); armR(); r(cx + 5 + sw, torsoTop + 9, 2, 2, '#ffd070'); }
   else { armL(); armR(); }
   // testa e casco (si gira con gesti)
@@ -1277,14 +1260,14 @@ function drawCockpit() {
   for (let row = 0; row < 20; row++) { const off = Math.round((row - 10) * V.lean * .3); R(120 + off + tilt * .2, by + row, 80, 1, row < 3 ? '#3a3a50' : '#22222e'); }
   const bk = curBike();
   R(150 + sway * .3, by + 10, 20, 16, '#15131f'); R(158 + sway * .3, by - 8, 4, 20, bk.frame); R(156 + sway * .3, by - 8, 8, 3, bk.accent); R(154, by + 4, 12, 2, bk.accent);
-  c.font = '5px "Press Start 2P", monospace'; c.fillStyle = bk.accent; c.textAlign = 'center'; c.fillText(bk.name.split(' ')[1].toUpperCase().slice(0, 9), 160, by + 20); c.textAlign = 'left';       // attacco + ruota
+  c.font = '5px "Press Start 2P", monospace'; c.fillStyle = bk.accent; c.textAlign = 'center'; c.fillText(((bk.baseName || bk.name).split(' ')[1] || '').toUpperCase().slice(0, 9), 160, by + 20); c.textAlign = 'left';       // attacco + ruota
   R(140 - sway + tilt * .3, by + 2, 10, 5, '#1a1a1a'); R(170 - sway + tilt * .3, by + 2, 10, 5, '#1a1a1a'); // comandi
   // avambracci e mani
   const jersey = V.kit.jersey;
   R(104 + sway, by + 4, 36, 4, jersey); R(104 + sway, by + 8, 36, 16, jersey); R(138 + sway, by - 1, 10, 9, '#1a1a1a');
   if (gn === 'drink') {
     const gp = Math.sin(clamp(gt / .4, 0, 1) * Math.PI / 2) * (gt > g.dur - .4 ? clamp((g.dur - gt) / .4, 0, 1) : 1);
-    R(180, by + 4 - 60 * gp, 36, 4, jersey); R(180, by + 8 - 60 * gp, 36, 20, jersey); R(176, by - 20 - 60 * gp + 10, 8, 18, '#4bc4ff'); R(176, by - 24 - 60 * gp + 10, 8, 4, '#ddd');
+    R(180, by + 4 - 60 * gp, 36, 4, jersey); R(180, by + 8 - 60 * gp, 36, 20, jersey); R(176, by - 20 - 60 * gp + 10, 8, 18, bk.bottleColor || '#4bc4ff'); R(176, by - 24 - 60 * gp + 10, 8, 4, '#ddd');
   } else if (gn === 'wave' || gn === 'thumbs' || gn === 'cheer') {
     const gp = Math.sin(clamp(gt / .4, 0, 1) * Math.PI / 2) * (gt > g.dur - .4 ? clamp((g.dur - gt) / .4, 0, 1) : 1), wv = Math.sin(gt * 14) * 4;
     R(190 + wv, by - 50 * gp + 10, 14, 30, jersey); R(188 + wv, by - 60 * gp + 4, 18, 14, '#f0b890');

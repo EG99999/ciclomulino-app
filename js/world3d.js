@@ -8,6 +8,8 @@ import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, g
 const SIGN_MATS = new Map();                         // facce dei cartelli coi nomi dei paesi: una per nome e tipo, mai liberate
 export const EXTRA_LAT = { rail: 5.0, railHalf: 0.06, ditch: 5.7 };      // Realistico: guardrail in Prealpi, fosso in pianura (m dal centro): fuori dal marciapiede dei pedoni
 import * as M from './models3d.js';
+import { resolveBike } from './bikes.js';
+const NPC_BIKE = {};                                    // bici dei ciclisti del gioco: una sola risoluzione per modello
 
 const V = G.V;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -508,7 +510,7 @@ void main(){
     let o = this.movObj.get(m); if (o) return o; const st = this.style, S = this.sprites; let g;
     const hex = n => '#' + (n >>> 0).toString(16).padStart(6, '0'), cs = typeof m.col === 'string' ? m.col : hex(m.col);
     if (m.type === 'car') { const b = m.body || 'berlina'; g = st.sprite ? M.vehSprite(S, b, cs, !!m.front) : M.vehicleMesh(b, new THREE.Color(cs), m.k); }      // ogni mezzo con la sua carrozzeria (mix italiano)
-    else if (m.type === 'bike') { const bk = G.BIKES[m.k % G.BIKES.length]; g = st.sprite ? M.sprite(S.bikeNpc(m.sh, bk.frame), 1.2, 2.4) : M.bikerMesh({ shirt: new THREE.Color(m.sh), jersey2: 0xffffff, shorts: 0x1a1a28, helmet: 0xf4f1ff, skin: 0xf0b890, frame: bk.frame, accent: bk.accent, deep: bk.deep, scale: 1 }); }
+    else if (m.type === 'bike') { const id = G.BIKES[m.k % G.BIKES.length].id, bk = NPC_BIKE[id] || (NPC_BIKE[id] = resolveBike(id)); g = st.sprite ? M.sprite(S.bikeNpc(m.sh, bk.frame), 1.2, 2.4) : M.bikerMesh({ shirt: new THREE.Color(m.sh), jersey2: 0xffffff, shorts: 0x1a1a28, helmet: 0xf4f1ff, skin: 0xf0b890, bike: bk, scale: 1 }); }     // v29: ogni ciclista con la forma vera del suo modello
     else if (m.type === 'tractor') g = st.sprite ? M.sprite(S.tractor, 3.4, 2.4) : M.tractorMesh();
     else g = st.sprite ? M.sprite(S.ped(m.sh), 0.8, 1.9) : M.pedMesh(new THREE.Color(m.sh), m.dog);
     g.visible = false; this._prep(g); this.actors.add(g); o = { g, honk: null }; this.movObj.set(m, o); return o;
@@ -528,10 +530,10 @@ void main(){
       const lat = m.type === 'ped' ? pedLat(m) : G.moverLane(m, rel) * ROAD_HALF, f = this.path.frame(d, lat);
       const sy = this.surfY(d, f.x, f.z);              // sopra le strisce di incroci e rotonde (10,5 cm sopra la strada) nessuno affonda
       g.position.set(f.x, m.type === 'ped' ? (sy != null ? sy : f.y + groundH(d, lat, st.amp, st.quant, st.W)) : Math.max(f.y + 0.05, sy != null ? sy : -Infinity), f.z);
-      if (!st.sprite && g.userData.wheels) g.userData.wheels.forEach(w => { w.rotation.x = (m.dir ? m.s * m.dir : Math.abs(m.vel) * V.time) / 0.43; });     // le ruote girano con la strada fatta: da fermi stanno ferme
+      if (!st.sprite && g.userData.wheels) g.userData.wheels.forEach(w => { w.rotation.x = (m.dir ? m.s * m.dir : Math.abs(m.vel) * V.time) / (g.userData.wheelR || 0.43); });     // le ruote girano con la strada fatta: da fermi stanno ferme
       if (!st.sprite && g.userData.leg2) {                 // ciclisti del gioco: pedalano coi loro giri, in piedi in salita, a uovo in discesa
         const u = g.userData; M.pedal(u, m.tuck ? Math.PI / 2 : m.phase, !!m.stand);
-        u.lean.rotation.z = m.stand ? Math.sin(m.phase) * 0.1 : 0; u.torso.rotation.x = m.tuck ? 0.95 : m.stand ? 0.35 : 0.55; u.torso.position.set(0, m.stand ? 1.12 : 0.95, m.stand ? -0.02 : -0.15);
+        u.lean.rotation.z = m.stand ? Math.sin(m.phase) * 0.1 : 0; M.pose(u, m.tuck ? 'tuck' : m.stand ? 'stand' : 'sit');          // le mani restano sulle leve (v29)
       }
       // la direzione del muso segue lo spostamento di lato (sorpassi, rientri) invece di scivolare dritta
       if (!st.sprite) { g.rotation.y = f.yaw + (back ? Math.PI : 0) - (m.dir || 1) * G.drawYaw(m);      // muso girato: al più yawMax e senza spigoli fuori strada (scene.js drawYaw)
@@ -578,7 +580,7 @@ void main(){
     if (!this.birds.length) for (let i = 0; i < 14; i++) { const b = new THREE.Group(); const m1 = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.3), new THREE.MeshBasicMaterial({ color: 0x20202a, side: THREE.DoubleSide })), m2 = m1.clone(); m1.position.x = -0.5; m2.position.x = 0.5; b.add(m1, m2); b.userData = { m1, m2 }; this.actors.add(b); this.birds.push({ g: b, a: hsh(i) * 6.28, r: 25 + hsh(i + 1) * 40, h: 18 + hsh(i + 2) * 22, sp: 0.15 + hsh(i + 3) * 0.2 }); }
     for (const b of this.birds) { b.a += b.sp * dt; b.g.visible = this.key !== 'iso'; b.g.position.set(p.x + Math.cos(b.a) * b.r, p.y + b.h + Math.sin(V.time + b.a) * 1.5, p.z + Math.sin(b.a) * b.r + 20); b.g.rotation.y = -b.a; const f = Math.sin(V.time * 9 + b.a * 5) * 0.6; b.g.userData.m1.rotation.z = f; b.g.userData.m2.rotation.z = -f; }
   }
-  _riderSig() { const K = V.kit, B = V.bikeC || {}; return [this.key, V.bike, K.jersey, K.jersey2, K.pattern, K.shorts, K.helmet, K.skin, K.emblem, K.emblemColor, K.text, K.img ? K.img.length : 0, B.frame, B.accent, B.deep].join('|'); }
+  _riderSig() { const K = V.kit; return [this.key, K.jersey, K.jersey2, K.pattern, K.shorts, K.helmet, K.skin, K.emblem, K.emblemColor, K.text, K.img ? K.img.length : 0, V.bikeSig || V.bike].join('|'); }
   _buildRider() {
     if (this.rider) { this.actors.remove(this.rider.g); }
     const st = this.style, K = V.kit, bk = G.curBike();
@@ -587,28 +589,29 @@ void main(){
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.riderTex, transparent: true, alphaTest: 0.3, fog: false })); s.center.set(0.5, 0); s.scale.set(2.8, 3.6, 1); this.rider = { g: s, sprite: true };
     } else {
       const bc = document.createElement('canvas'); bc.width = 12; bc.height = 19; G.drawKitBack(bc, K); const t = new THREE.CanvasTexture(bc); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
-      const g = M.bikerMesh({ shirt: new THREE.Color(K.jersey), jersey2: new THREE.Color(K.jersey2), shorts: new THREE.Color(K.shorts), helmet: new THREE.Color(K.helmet), skin: new THREE.Color(K.skin), frame: new THREE.Color(bk.frame), accent: new THREE.Color(bk.accent), deep: bk.deep, scale: 1.3, backTex: t });
+      const g = M.bikerMesh({ shirt: new THREE.Color(K.jersey), jersey2: new THREE.Color(K.jersey2), shorts: new THREE.Color(K.shorts), helmet: new THREE.Color(K.helmet), skin: new THREE.Color(K.skin), bike: bk, scale: 1.3, backTex: t });
       this.rider = { g: this._prep(g), sprite: false };
     }
     this.actors.add(this.rider.g); this.sig = this._riderSig(); this.bubble = null; this.bubbleText = ''; if (this.fp) { this.persp.remove(this.fp); this.fp = null; }
   }
   _fpRig() {
     if (this.fp) return; const g = new THREE.Group(), K = V.kit, bk = G.curBike();
-    M.part(0.72, 0.05, 0.05, 0x3a3a4c, 0, -0.34, -0.7, g);                                           // manubrio
+    const sh = bk.shape || {}, stem = sh.cockpit === 'int' ? bk.frame : '#16161a', tape = bk.tape || '#16161a';                          // v29: i colori della tua bici (nastro, attacco, telaio)
+    M.part(0.3, 0.05, 0.05, stem, 0, -0.34, -0.7, g); M.part(0.21, 0.052, 0.052, tape, -0.255, -0.34, -0.7, g); M.part(0.21, 0.052, 0.052, tape, 0.255, -0.34, -0.7, g);   // manubrio col nastro
     M.part(0.1, 0.1, 0.24, 0x15151c, -0.3, -0.4, -0.74, g); M.part(0.1, 0.1, 0.24, 0x15151c, 0.3, -0.4, -0.74, g);   // comandi
-    M.part(0.07, 0.2, 0.07, bk.frame, 0, -0.55, -0.55, g); M.part(0.14, 0.04, 0.3, bk.accent, 0, -0.36, -0.4, g);      // attacco e telaio
+    M.part(0.07, 0.2, 0.07, stem, 0, -0.55, -0.55, g); M.part(0.14, 0.04, 0.3, bk.frame, 0, -0.36, -0.4, g);      // attacco e telaio
     M.part(0.15, 0.6, 0.15, K.jersey, -0.32, -0.85, -0.5, g).rotation.x = -1.15; M.part(0.15, 0.6, 0.15, K.jersey, 0.32, -0.85, -0.5, g).rotation.x = -1.15;
     // ciclocomputer sul manubrio: schermo disegnato su una texture, aggiornato solo quando cambiano i valori
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 96; const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
     const body = M.part(0.2, 0.155, 0.03, 0x15151c, 0, -0.2, -0.62, g); body.rotation.x = -0.5;
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.135), new THREE.MeshBasicMaterial({ map: tex, fog: false })); scr.position.set(0, 0, 0.0165); body.add(scr);   // lo schermo è figlio della scatola: stessa inclinazione, niente sovrapposizioni
-    this.fpCc = { cv, tex, scr, body, sig: '' };
+    this.fpCc = { cv, tex, scr, body, sig: '', on: bk.computer !== false };          // senza ciclocomputer (scelto nella scheda Bici) lo schermo non c'è
     this.persp.add(g); this.fp = g;
   }
   /** obiettivo della camera prospettica (gradi): cambia solo quando serve */
   _fov(v) { if (this.fov0 == null) this.fov0 = this.persp.fov; v = v ?? this.fov0; if (this.persp.fov !== v) { this.persp.fov = v; this.persp.updateProjectionMatrix(); } }
   _drawCc() {
-    const c = this.fpCc, v = V.ccView; if (!c) return; c.body.visible = !!v; if (!v) return;
+    const c = this.fpCc, v = c && c.on ? V.ccView : null; if (!c) return; c.body.visible = !!v; if (!v) return;
     const sig = v.cells.map(x => x.value).join('|') + '#' + v.page + '/' + v.pages; if (sig === c.sig) return; c.sig = sig;
     const g = c.cv.getContext('2d'), W = 128, H = 96, rows = Math.ceil(v.cells.length / 2), ch = Math.floor((H - 10) / rows);
     g.fillStyle = '#0b0a1c'; g.fillRect(0, 0, W, H); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
@@ -635,9 +638,10 @@ void main(){
     // in piedi la bici dondola sotto al corpo a ogni pedalata (in volata di più); seduti resta ferma
     u.lean.rotation.z = this.leanRad + (stand ? Math.sin(ph) * (V.sprint ? 0.16 : 0.1) : 0);
     M.pedal(u, ph, stand);
-    u.wheels.forEach(w => { w.rotation.x = V.dist / 0.43; });
-    u.torso.rotation.x = tuck ? 0.95 : stand ? (V.sprint ? 0.5 : 0.35) : 0.55; u.torso.position.set(0, stand ? 1.12 : tuck ? 0.92 : 0.95, stand ? -0.02 : -0.15); u.torso.rotation.z = stand ? -Math.sin(ph) * 0.08 : 0;
-    u.armL.rotation.set(-0.95, 0, 0); u.armR.rotation.set(-0.95, 0, 0); u.head.rotation.set(0, 0, 0); u.bottle.visible = false;
+    u.wheels.forEach(w => { w.rotation.x = V.dist / (u.wheelR || 0.43); });
+    M.pose(u, tuck ? 'tuck' : stand ? (V.sprint ? 'sprint' : 'stand') : 'sit'); u.torso.rotation.z = stand ? -Math.sin(ph) * 0.08 : 0;      // mani sulle leve (a uovo sulla parte bassa)
+    u.head.rotation.set(0, 0, 0); u.bottle.visible = false; if (u.dtBottle) u.dtBottle.visible = gn !== 'drink';
+    if (gn && gn !== 'shake') { M.straight(u.armR); if (gn === 'cheer' || gn === 'stretch') M.straight(u.armL); }      // nei gesti il braccio si distende
     if (gn === 'wave' || gn === 'thumbs') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 14) * 0.4 * (gn === 'wave' ? 1 : 0)); }
     else if (gn === 'cheer' || gn === 'stretch') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 12) * 0.3); u.armL.rotation.set(-3.0, 0, -Math.sin(gt * 12) * 0.3); }
     else if (gn === 'drink') { u.armR.rotation.set(-2.2, 0, 0.35); u.bottle.visible = true; u.bottle.position.set(0.3, 1.55, 0.35); u.head.rotation.x = -0.3; }
