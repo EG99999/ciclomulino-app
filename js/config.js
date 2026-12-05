@@ -16,8 +16,9 @@ export const NOVITA = [
     'La strada segue il workout: sale nei lavori e scende nei recuperi; pianura, paese, colline e montagna cambiano con la pendenza',
     'Paesi lombardi: case in fila coi coppi, chiesa col campanile e il sagrato, cartelli d’inizio e fine paese col nome (paesi veri attorno a Chiari; sui percorsi veri quello giusto)',
     'Franciacorta e Prealpi: cipressi e vigneti in collina, abeti, sassi e capre in montagna, Prealpi innevate a nord',
-    'In paese è giorno (niente più cielo viola) in Voxel, Diorama, HD-2D e Pixel 2D; il PS1 resta al tramonto',
-    'Mezzi italiani senza marchi: utilitarie, station wagon, furgoni, camion, moto e, in paese, autobus arancioni',
+    'In paese è giorno (niente più cielo viola) in tutti gli stili; nel PS1 fuori dal paese resta il tramonto e il cielo cambia piano entrando e uscendo',
+    'Mezzi italiani senza marchi: utilitarie, station wagon, furgoni, camion, moto, autobus arancioni in paese e corriere blu anche fuori (non in montagna)',
+    'Rotonde: l’asfalto si allarga sul lato di chi arriva di fronte, così autobus e camion che girano attorno all’isola non escono più dalla strada',
     'Nel Realistico anche l’isola delle rotonde e i cartelli di STOP e precedenza sono come quelli veri',
     'Il tuo ciclista rinuncia a un sorpasso solo se chi sta davanti va davvero più forte'] },
   { v: 26, data: '2026-12-04', voci: [

@@ -46,6 +46,16 @@ export function groundH(d, lat, amp, quant = 0, W = 90) {
 export const SIDE_DY = 0.105;                                 // le strade laterali stanno 10,5 cm sopra il terreno (coprono bordi e mezzeria della strada)
 export const XROAD = { half: 4, reach: 45 };                  // strada laterale di un incrocio: ±4 m lungo la strada, fino a 45 m di lato
 export const ROUND = { x: -0.95, r: 9.8, arm0: 7.5, half: 4, reach: 45 };   // rotonda: centro (m a destra), raggio della piazza; bracci laterali
+/** allargamento dell'asfalto attorno alle rotonde, sul lato contromano (5 dic 2026, scelta di Elia): chi arriva contromano gira attorno all'isola
+ *  (scene.js isleX) e i mezzi lunghi col muso girato escono dalla strada fino a ~5,6 m dalla mezzeria; poi tornano nella loro riga piano, fino a
+ *  ~45 m dopo il centro. pts: [u = metri dal centro della rotonda lungo la strada, metri di asfalto in più oltre ROAD_HALF], a tratti dritti.
+ *  Misurato sugli angoli dei mezzi disegnati (test/mezzi.test.js): se cambia il traffico attorno alle rotonde, il test lo dice. */
+export const FLARE = { side: -1, pts: [[-50, 0], [-18, 2], [16, 2], [32, 0]] };
+export function flareW(u) {
+  const p = FLARE.pts; if (u <= p[0][0] || u >= p[p.length - 1][0]) return 0;
+  let i = 0; while (u > p[i + 1][0]) i++;
+  const [a, ea] = p[i], [b, eb] = p[i + 1]; return ea + (eb - ea) * (u - a) / (b - a);
+}
 /** immissione al km zc: corsia di accelerazione (che dopo la fine, zc + 12, si stringe in 30 m: lì l'auto finisce di immettersi) e curva della strada laterale. La curva è quella delle auto in scene.js (stepAuto, stato 'in'):
  *  Bézier da (zs−4, 40 m) a (zs+10, 5,8 m) con zs = zc − 94. Se cambia lì, va cambiata qui. */
 export function mergeGeom(zc) { const zs = zc - 94; return { lane: { d0: zc - 102, d1: zc + 12, l0: ROAD_HALF, l1: 7.7, mid: 5.8, taper: 30 }, P0: [zs - 4, 40], P1: [zs - 4, 5.8], P2: [zs + 10, 5.8], half: 2 }; }
@@ -56,7 +66,7 @@ export function mergePath(zc, reach = 46) {
   for (let i = 0; i <= 20; i++) { const t = i / 20, q = 1 - t; out.push([q * q * g.P0[0] + 2 * q * t * g.P1[0] + t * t * g.P2[0], q * q * g.P0[1] + 2 * q * t * g.P1[1] + t * t * g.P2[1]]); }
   return out;
 }
-/** forme delle strade fuori carreggiata che toccano [a, b): {k:'rect', d0, d1, l0, l1} | {k:'disc', d, l, r} | {k:'path', pts, w}; t = 'x' incrocio, 'r' rotonda, 'm' immissione.
+/** forme delle strade fuori carreggiata che toccano [a, b): {k:'rect', d0, d1, l0, l1} | {k:'disc', d, l, r} | {k:'flare', d, side} (FLARE) | {k:'path', pts, w}; t = 'x' incrocio, 'r' rotonda, 'm' immissione.
  *  opts: { XING, TRACK, features, on(d) → false dove incroci e rotonde non ci sono (montagna), W } */
 export function sideRoads(a, b, { XING, TRACK, features = [], on = () => true, W = 90, xOffset = 360 }) {
   const out = [], R = Math.min(XROAD.reach, W);
@@ -64,15 +74,23 @@ export function sideRoads(a, b, { XING, TRACK, features = [], on = () => true, W
   for (const f of features) {
     for (let zc = f.zc + Math.ceil((a - 130 - f.zc) / TRACK) * TRACK; zc < b + 130; zc += TRACK) {
       if (!on(zc)) continue;
-      if (f.type === 'round') { out.push({ k: 'disc', t: 'r', d: zc, l: ROUND.x, r: ROUND.r }); const r2 = Math.min(ROUND.reach, W); out.push({ k: 'rect', t: 'r', d0: zc - ROUND.half, d1: zc + ROUND.half, l0: ROUND.arm0, l1: r2 }, { k: 'rect', t: 'r', d0: zc - ROUND.half, d1: zc + ROUND.half, l0: -r2, l1: -ROUND.arm0 }); }
+      if (f.type === 'round') { out.push({ k: 'disc', t: 'r', d: zc, l: ROUND.x, r: ROUND.r }, { k: 'flare', t: 'r', d: zc, side: FLARE.side }); const r2 = Math.min(ROUND.reach, W); out.push({ k: 'rect', t: 'r', d0: zc - ROUND.half, d1: zc + ROUND.half, l0: ROUND.arm0, l1: r2 }, { k: 'rect', t: 'r', d0: zc - ROUND.half, d1: zc + ROUND.half, l0: -r2, l1: -ROUND.arm0 }); }
       else { const g = mergeGeom(zc); out.push({ k: 'rect', t: 'm', d0: g.lane.d0, d1: g.lane.d1 + g.lane.taper, l0: g.lane.l0, l1: g.lane.l1 }, { k: 'path', t: 'm', pts: mergePath(zc, Math.min(46, W)), w: g.half }); }
     }
   }
   return out;
 }
-/** true se un cerchio di raggio r centrato in (d, lat) tocca una delle strade */
-export function onSideRoad(shapes, d, lat, r = 0) {
+/** true se un cerchio di raggio r centrato in (d, lat) tocca una delle strade. rFlare: distanza da tenere dall'allargamento delle rotonde (FLARE), che è
+ *  strada principale più larga: case e lampioni stanno alla loro riga anche lì (0,25-0,3 m bastano); null = non conta (marciapiede e fossi: l'asfalto ci passa sopra) */
+export function onSideRoad(shapes, d, lat, r = 0, rFlare = r) {
   for (const s of shapes) {
+    if (s.k === 'flare') {
+      if (rFlare == null) continue;
+      const u = d - s.d, p = FLARE.pts; if (u <= p[0][0] - rFlare || u >= p[p.length - 1][0] + rFlare) continue;
+      let e = Math.max(flareW(u - rFlare), flareW(u), flareW(u + rFlare)); for (const [pu, pe] of p) if (pu > u - rFlare && pu < u + rFlare) e = Math.max(e, pe);
+      const l = s.side * lat; if (e > 0 && l > ROAD_HALF - rFlare && l < ROAD_HALF + e + rFlare) return true;
+      continue;
+    }
     if (s.k === 'rect') { if (d > s.d0 - r && d < s.d1 + r && lat > s.l0 - r && lat < s.l1 + r) return true; }
     else if (s.k === 'disc') { if (Math.hypot(d - s.d, lat - s.l) < s.r + r) return true; }
     else for (let i = 0; i < s.pts.length - 1; i++) {
@@ -125,7 +143,7 @@ export function sagratoOf(ch) {
 /** true se il rettangolo [a0, a1] lungo la strada × profondità dp (centrato su lat, sagrato compreso) tocca una strada laterale: griglia di punti più fitta delle strade */
 function footOnRoad(roads, a0, a1, lat, dp) {
   const s = Math.sign(lat) || 1, b0 = Math.abs(lat) - dp / 2, na = Math.max(2, Math.ceil((a1 - a0) / 3)), nb = Math.max(2, Math.ceil(dp / 3));
-  for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) if (onSideRoad(roads, a0 + (a1 - a0) * i / na, s * (b0 + dp * j / nb), 1.6)) return true;
+  for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) if (onSideRoad(roads, a0 + (a1 - a0) * i / na, s * (b0 + dp * j / nb), 1.6, 0.3)) return true;
   return false;
 }
 /* ---------- cartelli col nome del paese (scelte di Elia: in tutti gli stili; con PAESE bloccato a mano niente cartelli) ----------
@@ -169,7 +187,7 @@ export function townDecor(c, { envOf, townOf, path, amp, quant = 0, W = 90, road
   for (const [, ch] of churches) if (ch && ch.d >= d0 && ch.d < d1) put('chiesa', ch.d, ch.lat, Math.round(ch.d) + 7, ch.side);
   for (let n = Math.floor(d0 / TOWN.lampEvery); (n + 0.5) * TOWN.lampEvery < d1 + TOWN.lampEvery; n++) {
     const d = (n + 0.5) * TOWN.lampEvery, side = n % 2 ? 1 : -1, lat = side * TOWN.lampLat; if (d < d0 || d >= d1 || envOf(d) !== 'city') continue;
-    if (roads && onSideRoad(roads, d, lat, 6)) continue;                                  // né sugli incroci né accanto al palo del semaforo (9 m prima)
+    if (roads && onSideRoad(roads, d, lat, 6, 0.25)) continue;                            // né sugli incroci né accanto al palo del semaforo (9 m prima)
     put('lamp', d, lat, n, side);
   }
   return out;

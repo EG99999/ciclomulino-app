@@ -5,7 +5,7 @@
 import { gradeOf } from './plan.js';
 import { speedFor } from './physics.js';
 import { stepTraffic, riderStep, SIZE as TSIZE, HOME, BODY } from './traffic.js';
-import { townSigns, townDecor, casaDims, sideRoads, sagratoOf, TOWN, CHURCH, SIGN } from './layout3d.js';
+import { townSigns, townDecor, casaDims, sideRoads, sagratoOf, TOWN, CHURCH, SIGN, FLARE, flareW } from './layout3d.js';
 
 export const V = {
   theme: 'auto',      // 'auto' | country | hills | mountains | city
@@ -472,6 +472,7 @@ function collect(cxAt, rh, H) {
     const th = envD(V.dist + dz);
     if (m.type === 'tractor' && th !== 'country') continue;
     if (m.type === 'ped' && th === 'mountains' && m.k % 3) continue;
+    if (m.type === 'ped' && pedHiddenAt(m.s, m.side)) continue;          // come nel 3D: niente pedoni sulla rotonda e sull'asfalto allargato
     push(dz, () => {
       const yb = H + p * (180 - H), cx = cxAt(p), rwid = rh(p);
       if (m.type === 'ped') { const x = cx + m.side * (rwid + 1 + p * 8 + (th === 'city' ? 4 : 10) + m.off * p * ZM); if (x > -40 && x < 360) drawPed(p, x, yb, m); }
@@ -521,7 +522,11 @@ function collect(cxAt, rh, H) {
     push(fr + 0.01, () => { const yn = H + pn * (180 - H), yf = H + pf * (180 - H), xl = cxAt(pm) + mL / RH * rh(pm), xr = cxAt(pm) + mR / RH * rh(pm); R(xl, yf, xr - xl, yn - yf + 0.7, col); });
   };
   const disc = (zc, mc, rad, col, n) => { for (let i = 0; i < n; i++) { const a = -rad + 2 * rad * i / n, b = -rad + 2 * rad * (i + 1) / n, mid = (a + b) / 2, hw = Math.sqrt(Math.max(0, rad * rad - mid * mid)); gs(zc + a, zc + b, mc - hw, mc + hw, col); } };
-  const asph = palette().road1;
+  const asph = palette().road1, fp = FLARE.pts;
+  for (const f of features) {                      // allargamento sul lato contromano delle rotonde (layout3d FLARE): comincia 50 m prima del centro
+    const rel = wrapD(f.zc - V.dist); if (f.type !== 'round' || rel < -40 || rel > 215 - fp[0][0] || envD(V.dist + rel) === 'mountains') continue;
+    for (let u = fp[0][0]; u < fp[fp.length - 1][0]; u += 2) { const e = Math.max(flareW(u), flareW(u + 2), ...fp.filter(([q]) => q > u && q < u + 2).map(([, q]) => q)); if (e > 0.05) gs(f.zc + u, f.zc + u + 2, FLARE.side < 0 ? -RH - e : RH - 0.05, FLARE.side < 0 ? -RH + 0.05 : RH + e, asph); }
+  }
   for (const f of features) {
     const rel = wrapD(f.zc - V.dist); if (rel < -30 || rel > 215) continue;
     const th = envD(V.dist + rel); if (th === 'mountains') continue;
@@ -559,6 +564,12 @@ export function moverRel(m) { return wrapD(m.s - V.dist); }
 export function moverLane(m) { return m.x / RH; }
 /** il mezzo c'è adesso (i trattori solo in campagna, niente nella zona libera della partenza…) */
 export const moverOn = m => m.type === 'ped' ? !hiddenAt(m.s) : !!m.active;
+/** pedoni vicino alle rotonde (3D e Pixel 2D): entro 30 m non ci sono (le auto che girano tagliano il marciapiede, ~25 m per tornare nella riga);
+ *  sul lato contromano (lat con lo stesso segno di FLARE.side) neanche dove il marciapiede è sotto l'asfalto allargato (layout3d FLARE) */
+export function pedHiddenAt(d, lat = 0) {
+  const p = FLARE.pts;
+  return features.some(f => { if (f.type !== 'round') return false; const u = wrapD(d - f.zc); return Math.abs(u) < 30 || FLARE.side * lat > 0 && u > p[0][0] - 2 && u < p[p.length - 1][0] + 2; });
+}
 /** posizione laterale (−3…+3) di un'auto che attraversa; in allenamento le auto in attesa restano ferme sul bordo */
 /** posizione laterale (unità di 1,2 corsie; ±1 circa = bordo strada) di un'auto che attraversa: ognuna guida da sola */
 export function crosserU(x) { return x.u; }
@@ -836,7 +847,7 @@ for (let i = 0; i < 28; i++) {
   const k = 7600 + i, z = (i + 0.5 * hsh(k)) / 28 * TRACK, th = envAt(z), r = hsh(k + 1), side = hsh(k + 2) < 0.5 ? -1 : 1;
   if (th === 'mountains' && r < 0.6) continue;
   let kind = r < 0.3 ? 'bus' : r < 0.55 ? 'chat' : r < 0.8 ? 'dog' : 'bar'; if (kind === 'bar' && th !== 'city') kind = 'chat';
-  let skip = false; for (const jn of junctions) if (Math.abs(wrapD(z - jn.zc)) < 16) skip = true; for (const f of features) if (Math.abs(wrapD(z - f.zc)) < (f.type === 'round' ? 30 : 110)) skip = true; if (skip) continue;
+  let skip = false; for (const jn of junctions) if (Math.abs(wrapD(z - jn.zc)) < 16) skip = true; for (const f of features) { const u = wrapD(z - f.zc); if (f.type === 'round' ? Math.abs(u) < 30 || side === FLARE.side && u > FLARE.pts[0][0] - 4 && u < FLARE.pts[FLARE.pts.length - 1][0] + 4 : Math.abs(u) < 110) skip = true; } if (skip) continue;      // sul lato contromano delle rotonde c'è l'asfalto allargato
   const n = kind === 'bus' ? 1 + Math.floor(hsh(k + 3) * 3) : kind === 'bar' ? 2 + Math.floor(hsh(k + 3) * 2) : kind === 'chat' ? 2 : 1;
   idlers.push({ k, z, th, side, kind, n, sh: [0, 1, 2, 3].map(j => ['#e8e8e8', '#3a6fd9', '#d93a3a', '#3aa05a', '#e8b83a', '#8a3ad9', '#ff7a1a', '#2c2c34'][Math.floor(hsh(k + 10 + j) * 8)]) });
 }

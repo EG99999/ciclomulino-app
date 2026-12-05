@@ -4,7 +4,7 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, SIGN, TOWN, CHURCH, casaDims } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, FLARE, flareW, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, SIGN, TOWN, CHURCH, casaDims } from './layout3d.js';
 const SIGN_MATS = new Map();                         // facce dei cartelli coi nomi dei paesi: una per nome e tipo, mai liberate
 export const EXTRA_LAT = { rail: 5.0, railHalf: 0.06, ditch: 5.7 };      // Realistico: guardrail in Prealpi, fosso in pianura (m dal centro): fuori dal marciapiede dei pedoni
 import * as M from './models3d.js';
@@ -17,7 +17,10 @@ const GROUND = { country: [0x5aa844, 0x4e9a3a], hills: [0xb9c25a, 0xa3b04a], mou
 export const STYLES = {
   voxel: { name: 'Voxel', px: 4, levels: 7, dither: 0.0, blur: 0, bloom: 0, vig: 0.25, grain: 0, top: 0x5aa6ea, bottom: 0xd6efff, fog: [0xd6efff, 70, 280], W: 90, amp: 9, quant: 1.5, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdff0ff, 0x6b8a4a, 0.9], sun: [0xfff2d0, 0.85], sprite: false, mountains: true, flat: true, view: 260 },
   ps1: { name: 'Low-poly retrò', px: 2.5, levels: 9, dither: 0.7, blur: 0, bloom: 0.1, vig: 0.45, grain: 0.07, top: 0x2b2160, bottom: 0xff9c6b, fog: [0xc47a86, 25, 190], W: 90, amp: 13, quant: 0, lim: 40, skirt: false, ortho: false, fov: 62, hemi: [0xffc7a0, 0x3a2a55, 0.75], sun: [0xff9a55, 0.95], sprite: false, mountains: true, flat: true, view: 200,
-    mtn: [0x3a2a68, 0x46327c, 0x7a5f9e] },     // montagne lontane: oltre la nebbia (190 m) sarebbero triangoli rosa pieni contro il cielo viola; qui sagome viola senza nebbia
+    mtn: [0x3a2a68, 0x46327c, 0x7a5f9e],      // montagne lontane: oltre la nebbia (190 m) sarebbero triangoli rosa pieni contro il cielo viola; qui sagome viola senza nebbia
+    // in paese è giorno (5 dic 2026, scelta di Elia), fuori resta il tramonto: cielo, nebbia e luci sfumano con la strada (_dayBlend); mtnK schiarisce
+    // le sagome viola delle montagne verso un azzurro di foschia (moltiplica i colori dei vertici: il materiale delle montagne non ha nebbia)
+    day: { top: 0x3f86da, bottom: 0xcfe6fa, fog: 0xcfe6fa, hemi: [0xe6f2ff, 0x5d7a48, 0.9], sun: [0xfff0d2, 0.9], mtnK: [1.85, 2.8, 1.65] } },
   iso: { name: 'Diorama isometrico', px: 3, levels: 10, dither: 0.25, blur: 0.9, bloom: 0, focus: 0.5, vig: 0.5, grain: 0, top: 0xe9dcbc, bottom: 0xe9dcbc, fog: null, W: 24, amp: 2.2, quant: 0, lim: 20, skirt: true, ortho: true, fov: 50, hemi: [0xffffff, 0xa6a0c4, 0.75], sun: [0xfff1d4, 1.0], sprite: false, mountains: false, flat: false, view: 110, bg: 0xe9dcbc },
   hd2d: { name: 'HD-2D', px: 1, levels: 0, dither: 0, blur: 0.55, bloom: 0.3, focus: 0.72, vig: 0.55, grain: 0.02, top: 0x3c78c8, bottom: 0xffd9a0, fog: [0xf3d9b0, 45, 320], W: 100, amp: 11, quant: 0, lim: 42, skirt: false, ortho: false, fov: 34, hemi: [0xfff0d8, 0x7a8a60, 0.8], sun: [0xffcf90, 1.05], sprite: true, mountains: true, flat: false, view: 300 },
   // Realistico (patch «mondo», scelta di Elia «tipo Zwift»): risoluzione piena e antialias, ombre vere, forme morbide, Bassa bresciana e Prealpi sempre a nord
@@ -141,7 +144,7 @@ void main(){
     this.matV = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.matM = st.mtn ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }) : this.matV;
     if (st.sprite && !this.sprites) this.sprites = M.makeSprites();
-    this._shadowCfg(); this._alpsOn(!!st.alps); this.hiLevel = 0; this._acc = -3000;
+    this._shadowCfg(); this._alpsOn(!!st.alps); this.hiLevel = 0; this._acc = -3000; this._dayK = 0;
     this.clearWorld(); this.clearActors(); this.camInit = false; this.resize();
   }
   /** ombre vere (Realistico, qualità alta o media): mappa 2048 o 1024, bordi morbidi */
@@ -245,7 +248,7 @@ void main(){
     const P = this.path, s0 = this._surf; this._surf = null;                 // i fossi non sono strade: mezzi e pedoni non ci salgono sopra
     for (const side of [-1, 1]) {
       let a = null; const flush = b => { if (a == null) return; for (const [l0, l1, col, dy] of [[EXTRA_LAT.ditch, 6.3, 0x4f7f37, 0.03], [6.3, 7.1, 0x4f6f72, 0.035], [7.1, 7.7, 0x4a7834, 0.03]]) this._drape(E, a, b, side > 0 ? l0 : -l1, side > 0 ? l1 : -l0, col, dy); a = null; };
-      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'country' && !onSideRoad(roads, d + 2, side * 6.7, 2.5); if (ok && a == null) a = d; if (!ok) flush(d); }
+      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'country' && !onSideRoad(roads, d + 2, side * 6.7, 2.5, null); if (ok && a == null) a = d; if (!ok) flush(d); }
       flush(d1);
     }
     this._surf = s0;
@@ -257,7 +260,7 @@ void main(){
     const s0 = this._surf, col = this.style.hi ? 0xa9a59b : 0x9c978c, pav = this.style.hi ? 0xc9c0ae : 0xb8ae98; this._surf = null;
     for (const side of [-1, 1]) {
       let a = null; const flush = b => { if (a != null) this._drape(R, a, b, side > 0 ? ROAD_HALF : -TOWN.facade, side > 0 ? TOWN.facade : -ROAD_HALF, col, -0.07); a = null; };
-      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'city' && !onSideRoad(roads, d + 2, side * 5.2, 1.5); if (ok && a == null) a = d; if (!ok) flush(d); }
+      for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'city' && !onSideRoad(roads, d + 2, side * 5.2, 1.5, null); if (ok && a == null) a = d; if (!ok) flush(d); }
       flush(d1);
     }
     for (const it of town) if (it.type === 'chiesa') { const l0 = TOWN.facade - 0.2, l1 = TOWN.facade + TOWN.churchFront + 0.5, [a, b] = sagratoOf(it); this._drape(R, a, b, it.side > 0 ? l0 : -l1, it.side > 0 ? l1 : -l0, pav, -0.06); }
@@ -335,6 +338,9 @@ void main(){
       const rings = [0, 1.9, 4, 6, 7.2, 8.5, ROUND.r], n = 28;
       this._ribbon(R, rings.map(r => { const row = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI; row.push([dc + r * Math.sin(a), ROUND.x + r * Math.cos(a)]); } return row; }), asph);
       const r2 = Math.min(ROUND.reach, W); this._drape(R, dc - ROUND.half, dc + ROUND.half, ROUND.arm0, r2, asph, -0.01); this._drape(R, dc - ROUND.half, dc + ROUND.half, -r2, -ROUND.arm0, asph, -0.01);   // bracci laterali, 1 cm sotto la piazza dove si toccano
+      // allargamento sul lato contromano (FLARE): dal bordo della strada (2 cm sotto) al bordo che segue i mezzi, 2 cm sotto la piazza dove si toccano
+      const fp = FLARE.pts, out = d => FLARE.side * (ROAD_HALF + flareW(d - dc)), inn = FLARE.side * (ROAD_HALF - 0.02);
+      this._drape(R, dc + fp[0][0], dc + fp[fp.length - 1][0], FLARE.side < 0 ? out : inn, FLARE.side < 0 ? inn : out, asph, -0.02, fp.map(([u]) => dc + u));
       if (!clear && st.hi) {                                                                                         // Realistico: cordolo tondo, prato, un albero vero e il cartello blu tondo verso chi arriva
         const c0 = P.frame(dc, ROUND.x), y0 = c0.y + this.sideY(dc, ROUND.x);
         D.geo('cyl', 2.05, 0.55, 2.05, 0xd8d6cf, c0.x, y0 - 0.3, c0.z); D.geo('cyl', 1.85, 0.62, 1.85, 0x5c9440, c0.x, y0 - 0.28, c0.z);
@@ -402,6 +408,16 @@ void main(){
     const tri = (pts, col, f) => { const [a, b, c] = pts.map(([u, h]) => at(u, h, f)), C = new THREE.Color(col); D.tri(a, b, c, C); D.tri(a, c, b, C); };
     tri([[-0.72, 4.75], [0.72, 4.75], [0, 3.5]], 0xc8202a, 0.06); tri([[-0.5, 4.63], [0.5, 4.63], [0, 3.76]], 0xf4f4f4, 0.08);
   }
+  /** PS1: quanto è giorno (0 tramonto … 1 giorno) = parte di paese fra 60 m dietro e 120 m davanti, ogni 15 m: entrando in paese il cielo si schiarisce
+   *  in ~180 m, uscendo torna il tramonto. Da fermi non cambia niente. Solo colori e intensità (niente da ricostruire). */
+  dayK(dist) { let n = 0, c = 0; for (let d = dist - 60; d <= dist + 120 + 1e-6; d += 15) { n++; if (this.envOf(d) === 'city') c++; } return c / n; }
+  _dayBlend(dist) {
+    const st = this.style, D = st.day, k = this.dayK(dist); if (k === this._dayK) return; this._dayK = k;
+    const C = (a, b, out) => out.set(a).lerp(new THREE.Color(b), k), L = (a, b) => a + (b - a) * k, sk = this.sky.material.uniforms;
+    C(st.top, D.top, sk.top.value); C(st.bottom, D.bottom, sk.bottom.value); C(st.bottom, D.bottom, this.scene.background); if (this.scene.fog) C(st.fog[0], D.fog, this.scene.fog.color);
+    C(st.hemi[0], D.hemi[0], this.hemi.color); C(st.hemi[1], D.hemi[1], this.hemi.groundColor); this.hemi.intensity = L(st.hemi[2], D.hemi[2]); C(st.sun[0], D.sun[0], this.sun.color); this.sun.intensity = L(st.sun[1], D.sun[1]);
+    if (this.matM !== this.matV) this.matM.color.setRGB(L(1, D.mtnK[0]), L(1, D.mtnK[1]), L(1, D.mtnK[2]));
+  }
   /** quota (sopra la mezzeria) delle strade laterali e delle auto che ci passano: il terreno come lo disegna la mesh + 10,5 cm */
   sideY(d, lat) { const st = this.style; return groundH(d, lat, st.amp, st.quant, st.W) + SIDE_DY; }
   /** striscia di asfalto posata sul terreno: rows = righe di punti [d, lat]. I triangoli restano anche in this._surf, per mettere le auto sulla strada disegnata */
@@ -414,14 +430,18 @@ void main(){
   }
   /** striscia rettangolare [d0, d1] × [lo, hi] posata ESATTAMENTE sulla mesh del terreno: una fascia per ogni riga della mesh e, dentro, le colonne dove passa
    *  la diagonale dei triangoli del terreno (così ogni triangolo della striscia sta dentro un triangolo del terreno, anche col terreno a gradini del voxel) */
-  _drape(M2, d0, d1, lo, hi, col, dy = 0) {
-    const s = terrainStep(this.style.quant), L = terrainLats(this.style.W), cuts = [d0];
+  //  lo e hi possono essere funzioni di d (bordo dritto fra due tagli; knots = altri tagli, dove il bordo piega): l'allargamento delle rotonde
+  _drape(M2, d0, d1, lo, hi, col, dy = 0, knots = []) {
+    const s = terrainStep(this.style.quant), L = terrainLats(this.style.W), cuts = [d0], fLo = typeof lo === 'function' ? lo : () => lo, fHi = typeof hi === 'function' ? hi : () => hi;
     for (let d = Math.floor(d0 / s) * s + s; d < d1 - 1e-6; d += s) cuts.push(d); cuts.push(d1);
+    for (const q of knots) if (q > d0 + 1e-3 && q < d1 - 1e-3 && !cuts.some(c => Math.abs(c - q) < 1e-3)) cuts.push(q);
+    cuts.sort((x, y) => x - y);
     for (let k = 0; k < cuts.length - 1; k++) {
-      const a = cuts[k], b = cuts[k + 1], m0 = Math.floor((a + 1e-6) / s) * s, us = [1 - (b - m0) / s, 1 - (a - m0) / s].filter(u => u > 1e-6 && u < 1 - 1e-6), ls = [lo, hi];
-      for (let j = 0; j < L.length - 1; j++) for (const l of [L[j], ...us.map(u => L[j] + u * (L[j + 1] - L[j]))]) if (l > lo + 0.02 && l < hi - 0.02) ls.push(l);
+      const a = cuts[k], b = cuts[k + 1], m0 = Math.floor((a + 1e-6) / s) * s, us = [1 - (b - m0) / s, 1 - (a - m0) / s].filter(u => u > 1e-6 && u < 1 - 1e-6);
+      const la = fLo(a), lb = fLo(b), ha = fHi(a), hb = fHi(b), l0 = Math.min(la, lb), h0 = Math.max(ha, hb), ls = [l0, h0];
+      for (let j = 0; j < L.length - 1; j++) for (const l of [L[j], ...us.map(u => L[j] + u * (L[j + 1] - L[j]))]) if (l > l0 + 0.02 && l < h0 - 0.02) ls.push(l);
       const cols = [...new Set(ls.map(l => Math.round(l * 1e4) / 1e4))].sort((x, y) => x - y);
-      this._ribbon(M2, [cols.map(l => [a, l]), cols.map(l => [b, l])], col, dy);
+      this._ribbon(M2, [cols.map(l => [a, clamp(l, la, ha)]), cols.map(l => [b, clamp(l, lb, hb)])], col, dy);
     }
   }
   /** quota della strada laterale disegnata (strisce di incroci, rotonde, immissioni) nel punto (x, z) alla distanza d; null se lì non c'è */
@@ -497,7 +517,7 @@ void main(){
       const d = dist + rel, env = this.envOf(d);
       if (m.type === 'tractor' && env !== 'country') { if (o) o.g.visible = false; continue; }
       if (m.type === 'ped' && env === 'mountains' && m.k % 3) { if (o) o.g.visible = false; continue; }
-      if (m.type === 'ped' && this.pedHidden(d)) { if (o) o.g.visible = false; continue; }      // sulla rotonda ci girano le auto: lì il pedone non c'è
+      if (m.type === 'ped' && this.pedHidden(d, pedLat(m))) { if (o) o.g.visible = false; continue; }      // sulla rotonda ci girano le auto: lì il pedone non c'è
       const ob = this._moverObj(m), g = ob.g; g.visible = true;
       const lat = m.type === 'ped' ? pedLat(m) : G.moverLane(m, rel) * ROAD_HALF, f = this.path.frame(d, lat);
       const sy = this.surfY(d, f.x, f.z);              // sopra le strisce di incroci e rotonde (10,5 cm sopra la strada) nessuno affonda
@@ -535,7 +555,8 @@ void main(){
   }
   /** true se un pedone alla distanza d starebbe vicino a una rotonda: lì le auto che girano tagliano il marciapiede e quelle che vanno dritto
    *  si spostano verso il bordo per passare accanto all'isola (scene.js islandLane, entro 24 m dal centro) */
-  pedHidden(d) { const T = G.TRACK; return G.features.some(f => f.type === 'round' && Math.abs(((d - f.zc + T / 2) % T + T) % T - T / 2) < 30); }      // 30 m: le auto che escono dalla rotonda tornano alla loro riga entro ~25 m
+  /** niente pedoni sulla rotonda e sull'asfalto allargato (scene.js pedHiddenAt, uguale nel Pixel 2D) */
+  pedHidden(d, lat = 0) { return G.pedHiddenAt(d, lat); }
   /** quota di un'auto sulla strada laterale o sulla piazza della rotonda: la strada disegnata sotto di lei; se lì non c'è ancora, il terreno + 10,5 cm */
   _sideCarY(d, lat, f) { const s = this.surfY(d, f.x, f.z); return s != null ? s : f.y + this.sideY(d, lat); }
   /** quota di un'auto di rotonda o immissione: sulla strada laterale/piazza, oppure sull'asfalto della strada (mai sotto una striscia che ci passa sopra) */
@@ -660,6 +681,7 @@ void main(){
     }
     if (shake) cam.position.add(new THREE.Vector3((Math.random() - .5) * shake, (Math.random() - .5) * shake, 0));
     this.sky.position.copy(cam.position); this.sun.position.set(cam.position.x - 60, cam.position.y + 90, cam.position.z + 40); if (st.hi) this._hiFrame(cam, dt);
+    if (st.day) this._dayBlend(dist);
     this.qMat.uniforms.flash.value = V.hitT > 0 ? Math.min(1, V.hitT * 2) : 0; this.qMat.uniforms.tint.value = V.reduced ? 1 : 0; this.qMat.uniforms.time.value = (V.time * 30) % 100;
     this.renderer.setRenderTarget(this.rt); this.renderer.render(this.scene, cam);
     this.renderer.setRenderTarget(null); this.qMat.uniforms.tDiffuse.value = this.rt.texture; this.renderer.render(this.qScene, this.qCam);

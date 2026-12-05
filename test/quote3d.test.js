@@ -17,6 +17,8 @@ class Color {
   setHex(h) { this.r = (h >> 16 & 255) / 255; this.g = (h >> 8 & 255) / 255; this.b = (h & 255) / 255; return this; }
   getHex() { return (Math.round(this.r * 255) << 16) + (Math.round(this.g * 255) << 8) + Math.round(this.b * 255); }
   lerp(c, t) { this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
+  set(v) { if (v && v.isColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; } return this.setHex(v); }
+  setRGB(r, g, b) { Object.assign(this, { r, g, b }); return this; }
   multiplyScalar(k) { this.r *= k; this.g *= k; this.b *= k; return this; }
 }
 class Obj3 { constructor() { this.children = []; this.userData = {}; this.position = { set(x, y, z) { Object.assign(this, { x, y, z }); } }; this.scale = { set() {} }; this.center = { set() {} }; } add(...o) { this.children.push(...o); } remove() {} traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); } }
@@ -160,15 +162,15 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
   assert.ok(SIGN.lat - SIGN.w / 2 > hi, `cartelli dei paesi: bordo a ${SIGN.lat - SIGN.w / 2} m, pedoni fino a ${hi.toFixed(2)} m`);       // 4 dic: cartelli, guardrail e fossi
   assert.ok(EXTRA_LAT.rail - EXTRA_LAT.railHalf > hi && EXTRA_LAT.ditch > hi, `guardrail (${EXTRA_LAT.rail} m) e fossi (${EXTRA_LAT.ditch} m) fuori dal marciapiede (${hi.toFixed(2)} m)`);
   // mezzi della strada (logica di scene.js, mezza larghezza dei modelli 3D) e auto degli incroci ferme alla linea
-  const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');
+  const HW = { car: 1.05, bike: 0.37, tractor: 0.95 }, w = world('ps1');      // HW: tipi senza m.hw; i mezzi usano la loro mezza larghezza vera (dic 2026: autobus e camion sono più larghi di un'auto)
   Object.assign(V, { dist: 0, lat: 0.5, latT: 0.5, running: true, auto: true, traffic: true, hazards: true, time: 0, speed: 8, events: [] }); V._ld = null;
   let road = 0, roadWho = '', nose = Infinity, roadStep = 0; const last = new Map();
   const T = G.TRACK, wrap = x => ((x % T) + T * 1.5) % T - T / 2;
   const stepZone = (d, side) => G.idlers.some(q => q.side === side && Math.abs(wrap(q.z - d)) < 2.2 + 2.5) || G.crossPeds.some(p => p.st === 'wait' && Math.sign(p.x) === side && Math.abs(wrap(p.zc - d)) < 1.6 + 2.5);   // dove chi cammina fa il passo (più mezza auto)
   for (let i = 0; i < 300 * 20; i++) {
     V.time += 0.05; V.dist += 0.4; G.updateWorld(0.05); G.drainEvents();
-    for (const m of G.movers) { const hw = HW[m.type]; if (!hw) continue; const rel = G.moverRel(m), d = V.dist + rel, l = G.moverLane(m, rel) * ROAD_HALF, e = Math.abs(l) + hw;
-      if (w.pedHidden(d)) continue;
+    for (const m of G.movers) { const hw = HW[m.type] && (m.hw || HW[m.type]); if (!hw) continue; const rel = G.moverRel(m), d = V.dist + rel, l = G.moverLane(m, rel) * ROAD_HALF, e = Math.abs(l) + hw;
+      if (w.pedHidden(d, l)) continue;
       if (e > road) { road = e; roadWho = m.type + (m.dir > 0 ? ' nel mio senso' : ' contromano'); }
       if (e > roadStep && stepZone(d, Math.sign(l))) roadStep = e; }
     for (const x of G.crossers) { const lat = Math.abs(x.u * 1.2 * ROAD_HALF), was = last.get(x); last.set(x, x.u); if (was === x.u && lat > ROAD_HALF + 2.1) nose = Math.min(nose, lat - 2.1); }   // ferma, fuori dalla strada
@@ -180,7 +182,10 @@ test('pedoni sul marciapiede: fuori da case, palazzi, alberi e animali, dai mezz
 });
 test('pedoni: vicino alle rotonde non ci sono (le auto che girano tagliano il marciapiede, quelle dritte si spostano verso il bordo)', () => {
   const w = world('ps1'), r = G.features.find(f => f.type === 'round');
-  for (const s of [-1, 1]) { assert.ok(w.pedHidden(r.zc + s * 20)); assert.ok(!w.pedHidden(r.zc + s * 40)); }
+  for (const s of [-1, 1]) { assert.ok(w.pedHidden(r.zc + s * 20, 4.45)); assert.ok(w.pedHidden(r.zc + s * 20, -4.45)); assert.ok(!w.pedHidden(r.zc + s * 40, 4.45)); }
+  // lato contromano (5 dic 2026): il marciapiede è sotto l'asfalto allargato (FLARE) da 50 m prima a 32 m dopo il centro
+  assert.ok(w.pedHidden(r.zc - 45, -4.45)); assert.ok(w.pedHidden(r.zc + 31, -4.45)); assert.ok(!w.pedHidden(r.zc - 60, -4.45)); assert.ok(!w.pedHidden(r.zc + 40, -4.45));
+  for (const q of G.idlers) for (const f of G.features) if (f.type === 'round' && q.side < 0) { const u = ((q.z - f.zc) % G.TRACK + G.TRACK * 1.5) % G.TRACK - G.TRACK / 2; assert.ok(u < -54 || u > 36, 'persone ferme sull\'asfalto allargato a ' + u.toFixed(0) + ' m'); }
 });
 
 /* ---------- partenza libera (scene.js clearStart): il 3D la rispetta anche col mondo già costruito ---------- */
@@ -283,4 +288,22 @@ test('cartelli nel mondo 3D: inizio e fine del paese col suo nome, in ogni stile
     }
     V.theme = 'city'; const w = world('real'); for (let c = 20; c < 33; c++) assert.deepEqual(w._buildChunk(c).userData.signs, []);
   } finally { V.theme = th; }
+});
+
+/* ---------- PS1: in paese è giorno (5 dic 2026, scelta di Elia), fuori resta il tramonto ---------- */
+test('PS1: in paese è giorno, fuori tramonto; il passaggio sfuma con la strada (180 m) e da fermi non cambia', () => {
+  const hex = c => c.getHex(), w = Object.create(World3D.prototype), C = h => new THREE.Color(h);
+  Object.assign(w, { style: STYLES.ps1, key: 'ps1', _dayK: null, envOf: d => d >= 1000 && d < 2000 ? 'city' : 'country', matV: {}, matM: { color: C(0xffffff) },
+    sky: { material: { uniforms: { top: { value: C(0) }, bottom: { value: C(0) } } } }, scene: { background: C(0), fog: { color: C(0) } },
+    hemi: { color: C(0), groundColor: C(0), intensity: 0 }, sun: { color: C(0), intensity: 0 } });
+  const st = STYLES.ps1, D = st.day;
+  assert.ok(D && Object.entries(STYLES).every(([k, s]) => k === 'ps1' || !s.day), 'il giorno in paese serve solo al PS1 (gli altri stili sono già di giorno)');
+  w._dayBlend(500);
+  assert.equal(hex(w.sky.material.uniforms.top.value), st.top, 'fuori dal paese: il cielo del tramonto di sempre'); assert.equal(hex(w.scene.fog.color), st.fog[0]); assert.equal(w.sun.intensity, st.sun[1]);
+  w._dayBlend(1300);
+  assert.equal(hex(w.sky.material.uniforms.top.value), D.top, 'in paese: cielo di giorno'); assert.equal(hex(w.scene.fog.color), D.fog); assert.equal(hex(w.hemi.color), D.hemi[0]);
+  assert.ok(Math.abs(w.matM.color.g - D.mtnK[1]) < 1e-9, 'montagne schiarite');
+  let prev = -1; for (let d = 860; d <= 1080; d += 5) { const k = w.dayK(d); assert.ok(k >= prev, 'entrando in paese il giorno arriva piano, senza tornare indietro'); prev = k; }
+  assert.equal(w.dayK(870), 0); assert.equal(w.dayK(1061), 1); assert.ok(w.dayK(1000) > 0 && w.dayK(1000) < 1, 'a metà passaggio');
+  w._dayBlend(2200); assert.equal(hex(w.sky.material.uniforms.top.value), st.top, 'uscendo dal paese torna il tramonto');
 });
