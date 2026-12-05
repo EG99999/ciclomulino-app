@@ -42,10 +42,10 @@ export function runWizard(ctx) {
     () => ({
       title: 'BICI E SUONI',
       body: `<label class="f">Bici<select id="wzBike">${bikes.map(b => `<option value="${b.id}" ${b.id === S.bike ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
-        <label class="f">Stile grafico<select id="wzStyle">${[['voxel', 'Voxel (blocchi 3D)'], ['ps1', 'Low-poly retrò'], ['iso', 'Diorama isometrico'], ['hd2d', 'HD-2D']].map(([v, t]) => `<option value="${v}" ${v === (S.style || 'voxel') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="f">Stile grafico<select id="wzStyle">${[['voxel', 'Voxel (blocchi 3D)'], ['ps1', 'Low-poly retrò'], ['iso', 'Diorama isometrico'], ['hd2d', 'HD-2D'], ['real', 'Realistico'], ['ps2', 'PS2']].map(([v, t]) => `<option value="${v}" ${v === (S.style || 'real') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="opt"><input type="checkbox" id="wzSound" ${S.sound ? 'checked' : ''}><span><b>Suoni attivi</b> (beep, clacson, vento, uccelli)</span></label>
         <button id="wzTest">PROVA UN SUONO</button>
-        <p class="hint">Lo stile si cambia quando vuoi dalle Impostazioni (o con i tasti 1-4 mentre pedali).</p>`,
+        <p class="hint">Lo stile si cambia quando vuoi dalle Impostazioni (o con i tasti 1-6 mentre pedali).</p>`,
       bind: () => { $('wzBike').onchange = e => { S.bike = e.target.value; actions.setBike(S.bike); save(); }; $('wzStyle').onchange = e => { S.style = e.target.value; save(); actions.onClose && actions.applyNow && actions.applyNow(); }; $('wzSound').onchange = e => { S.sound = e.target.checked; actions.setSound(S.sound); save(); }; $('wzTest').onclick = () => actions.testSound(); }
     }),
     () => ({

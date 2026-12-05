@@ -7,10 +7,13 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-05 mondo-1';
+export const BUILD = '2026-12-05 ps2-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 27;
+export const VERSION = 28;
 export const NOVITA = [
+  { v: 28, data: '2026-12-05', voci: [
+    'Nuovo stile «PS2» (tasto 6): le forme del Realistico come in un gioco PlayStation 2, con l’immagine un po’ morbida, la foschia in lontananza e i colori un po’ slavati, sempre di giorno',
+    'Nella prima configurazione si possono scegliere anche Realistico e PS2'] },
   { v: 27, data: '2026-12-05', voci: [
     'Nuovo stile «Realistico» (tasto 5): luce del sole, ombre vere, colori naturali; alla prima apertura di questa versione diventa il tuo stile, poi resta quello che scegli',
     'La strada segue il workout: sale nei lavori e scende nei recuperi; pianura, paese, colline e montagna cambiano con la pendenza',

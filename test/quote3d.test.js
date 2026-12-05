@@ -76,7 +76,7 @@ function check(t, key, rs, lim) {
 }
 test('auto degli incroci: sempre sulla strada laterale, che segue il terreno anche dove scende (in ogni stile)', t => {
   const zs = [...new Set(G.crossers.map(x => x.zc))];                         // le corsie vere delle auto (una per senso)
-  for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real']) {
+  for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2']) {
     const w = world(key), W = STYLES[key].W, rs = [];
     for (const d of zs) for (let lat = -43.3; lat <= 43.3; lat += 0.7) if (Math.abs(lat) <= W - 2) rs.push(measure(w, d, lat, f => w._sideCarY(d, lat, f), true));   // in iso oltre il bordo l'auto non si disegna
     assert.ok(rs.length > 500, key + ': punti ' + rs.length);
@@ -95,7 +95,7 @@ function autoSamples(seconds = 260) {
 test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (piazza, curva della strada laterale, corsia di accelerazione, strada)", t => {
   const S = autoSamples();
   assert.ok(S.some(s => s.st === 'in') && S.some(s => s.kind === 'ring') && S.some(s => s.st === 'ramp'), 'campioni di tutti i tipi');
-  for (const key of ['voxel', 'ps1', 'hd2d', 'real']) {
+  for (const key of ['voxel', 'ps1', 'hd2d', 'real', 'ps2']) {
     const w = world(key), rs = S.map(s => { const c = { kind: s.kind, m: s.m }; return measure(w, s.z, s.m, f => w._autoY(c, s.z, f), s.kind === 'ring' || Math.abs(s.m) > ROAD_HALF, s.kind + '/' + s.st); });
     check(t, key, rs, { car: 0.06, follow: 0.1, buried: 0.02, air: 0.25 });        // 0,06: sulla strada la riga di mezzeria è 5 cm più alta dell'asfalto
   }
@@ -281,7 +281,7 @@ test('cartelli nel mondo 3D: inizio e fine del paese col suo nome, in ogni stile
   const th = V.theme; V.theme = 'auto';
   try {
     const t = G.townOf(2800); assert.ok(t && t.name);
-    for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real']) {
+    for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2']) {
       const w = world(key), signs = []; for (let c = 20; c < 33; c++) signs.push(...w._buildChunk(c).userData.signs);
       assert.deepEqual(signs.map(s => s.kind + ' ' + s.name), ['in ' + t.name, 'out ' + t.name], key);
       assert.ok(signs[0].d < t.start && signs[0].d > t.start - 12 && signs[1].d > t.start + 800, key + ': ' + signs.map(s => s.d).join(', '));
@@ -306,4 +306,19 @@ test('PS1: in paese è giorno, fuori tramonto; il passaggio sfuma con la strada 
   let prev = -1; for (let d = 860; d <= 1080; d += 5) { const k = w.dayK(d); assert.ok(k >= prev, 'entrando in paese il giorno arriva piano, senza tornare indietro'); prev = k; }
   assert.equal(w.dayK(870), 0); assert.equal(w.dayK(1061), 1); assert.ok(w.dayK(1000) > 0 && w.dayK(1000) < 1, 'a metà passaggio');
   w._dayBlend(2200); assert.equal(hex(w.sky.material.uniforms.top.value), st.top, 'uscendo dal paese torna il tramonto');
+});
+
+// 5 dic 2026 (scelte di Elia): sesto stile «PS2 classico», di giorno, col tasto 6. Prende le forme del Realistico (rg) ma non la sua resa
+// (pixel pieni, antialias, ombre vere): immagine larga 640 ingrandita morbida, nebbia lontana, colori un po' slavati, Prealpi a nord
+test('stile PS2: stesse forme del Realistico, immagine a 640 morbida, niente ombre vere; tasto 6, menu e prima apertura', () => {
+  const P = STYLES.ps2, R = STYLES.real;
+  assert.ok(P.rg && R.rg && !P.hi && !P.shadows && P.vw === 640 && P.soft && P.smooth && P.alps && !P.mountains && !P.sprite, 'flag del PS2');
+  assert.ok(P.grade < 0 && P.fog && P.fog[2] <= P.view && P.levels === 0 && P.dither === 0, 'colori slavati, nebbia lontana, niente pixel a gradini');
+  for (const c of [20, 26, 40]) {
+    const cnt = g => g.children.map(m => (m.geometry ? m.geometry.attributes.position.count : 0)).join(',');
+    assert.equal(cnt(world('ps2')._buildChunk(c)), cnt(world('real')._buildChunk(c)), 'pezzo ' + c + ': stessa geometria del Realistico');
+  }
+  const src = f => readFileSync(new URL('../js/' + f, import.meta.url), 'utf8');
+  assert.match(src('main.js'), /Digit6: 'ps2'/); assert.match(src('main.js'), /'real', 'ps2'\]\.includes\(S\.style\)/);
+  assert.match(src('settings.js'), /style: \[[^\]]*'ps2'\]/); assert.match(src('screens.js'), /\['ps2', 'PS2/); assert.match(src('onboarding.js'), /\['ps2', 'PS2'\]/);
 });
