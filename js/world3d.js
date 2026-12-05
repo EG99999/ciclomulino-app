@@ -639,11 +639,18 @@ void main(){
     this.footK = (this.footK || 0) + ((fd ? 1 : 0) - (this.footK || 0)) * Math.min(1, dt * 3);      // v30: fermo per la foratura, la bici si piega a destra e il piede va a terra
     u.lean.rotation.z = this.leanRad + (stand ? Math.sin(ph) * (V.sprint ? 0.16 : 0.1) : 0) + this.footK * 0.2;
     M.pedal(u, ph, stand); if (this.footK > 0.5) M.footDown(u, u.lean.rotation.z);
-    u.wheels.forEach((w, i) => {                        // gira la ruota dentro al gruppo, così la gomma a terra (gruppo schiacciato) resta schiacciata in basso
-      const m = w.children[0], fl = V.flat === (i ? 'rear' : 'front'); if (w.userData.y0 == null) w.userData.y0 = w.position.y;
+    // v30 gomma a terra: la ruota gira dentro al suo gruppo e il gruppo si schiaccia (in basso resta schiacciata anche mentre gira);
+    // il mozzo resta nella forcella: è la bici che si abbassa da quel lato (beccheggio del gruppo «lean», l'altra ruota resta a terra)
+    const kf = Math.min(1, dt * 4); this.flF = (this.flF || 0) + ((V.flat === 'front' ? 1 : 0) - (this.flF || 0)) * kf; this.flR = (this.flR || 0) + ((V.flat === 'rear' ? 1 : 0) - (this.flR || 0)) * kf;
+    u.wheels.forEach((w, i) => {
+      const m = w.children[0], p = i ? this.flR : this.flF;
       w.rotation.x = 0; if (m) m.rotation.x = V.dist / (u.wheelR || 0.43);
-      w.scale.set(fl ? 1.5 : 1, fl ? 0.86 : 1, fl ? 1.04 : 1); w.position.y = w.userData.y0 * (fl ? 0.86 : 1);
+      w.scale.set(1 + 0.3 * p, 1 - 0.14 * p, 1 + 0.04 * p);
     });
+    if (u.wheels.length === 2) {
+      const [wf, wr] = u.wheels, wb = wf.position.z - wr.position.z, dF = 0.14 * this.flF * wf.position.y, dR = 0.14 * this.flR * wr.position.y, th = (dF - dR) / wb;
+      u.lean.rotation.x = th; u.lean.position.y = -dR + wr.position.z * th;
+    }
     M.pose(u, tuck ? 'tuck' : stand ? (V.sprint ? 'sprint' : 'stand') : 'sit'); u.torso.rotation.z = stand ? -Math.sin(ph) * 0.08 : 0;      // mani sulle leve (a uovo sulla parte bassa)
     u.head.rotation.set(0, 0, 0); u.bottle.visible = false; if (u.dtBottle) u.dtBottle.visible = gn !== 'drink';
     if (gn && gn !== 'shake') { M.straight(u.armR); if (gn === 'cheer' || gn === 'stretch') M.straight(u.armL); }      // nei gesti il braccio si distende

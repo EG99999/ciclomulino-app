@@ -181,3 +181,4 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 .fl-res{display:grid;gap:6px;font-size:20px} .fl-big{font-family:var(--px);font-size:12px;color:var(--ok);line-height:1.5} .fl-big b{color:var(--ink);font-weight:400}
 .medal{display:inline-block;font-family:var(--px);font-size:10px;color:#14102c;background:var(--m);padding:5px 8px} .medal.none{background:var(--line);color:var(--mute)}
 .rec{font-family:var(--px);font-size:9px;color:var(--acc);margin-left:8px} .fl-lim{color:var(--mute);font-size:17px}
+.flat.paused kbd{visibility:hidden}

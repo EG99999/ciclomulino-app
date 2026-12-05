@@ -60,7 +60,7 @@ const A = {
   screen: 'home', mine: [], folderSync: null, folderHandle: null, watcher: null, simGrade: null, freeTarget: 0, afterDone: '', imported: [], lastPlace: '',
   keys: new Set(), keyPower: 0, pg: [], pgT: 0, lastSave: 0, fps: 0, drawMs: 0,
   real: { csc: null, cscAt: -1e9, ftms: null, ftmsAt: -1e9 },   // velocità reale: dai giri ruota (CSC) o dall'FTMS del trainer
-  wheel: new WheelSpeed(), cc: new CycloTracker(), ccPage: 0, ccSig: '', game: null, flat: null
+  wheel: new WheelSpeed(), cc: new CycloTracker(), ccPage: 0, ccSig: '', game: null, flat: null, flatGuard: false
 };
 /** km/h reali dal trainer: prima i giri ruota × circonferenza, altrimenti la velocità che manda l'FTMS; null se non arriva niente */
 function realKmh() {
@@ -341,7 +341,7 @@ const LIVES = 3, HIT_TXT = { car: 'Investito da un\'auto', bike: 'Scontro con un
 function drawLives() { const el = $('lives'), g = A.game; el.hidden = !(A.mode === 'keys' && g); if (g) el.textContent = '♥'.repeat(g.lives) + '♡'.repeat(Math.max(0, LIVES - g.lives)); }
 function gameNew() { const V = G.V; flatReset(); A.game = { lives: LIVES, cp: V.dist, over: false, place: '', flats: 0, sealed: 0, lost: 0 }; V.inv = 2; $('gameover').hidden = true; drawLives(); D.log('game.new', { dist: D.round(V.dist, 1) }); }
 function gameHit(what) {
-  const g = A.game, s = A.session, V = G.V; if (!g || g.over || !s || A.flat) return;      // fermi a cambiare la gomma si è al sicuro
+  const g = A.game, s = A.session, V = G.V; if (!g || g.over || !s || A.flat || A.flatGuard) return;      // fermi a cambiare la gomma (e finché non si riparte) si è al sicuro
   g.lives--; drawLives(); D.log('game.hit', { what, lives: g.lives, dist: D.round(V.dist, 1), cp: D.round(g.cp, 1), lat: D.round(V.lat, 2) });
   if (g.lives <= 0) {
     g.over = true; A.keyPower = 0; s.pause('gameover'); D.log('game.over', { km: D.round(s.dist / 1000, 2), t: D.round(s.t, 1) });
@@ -372,7 +372,7 @@ let flatUI = null, flatHideT = 0;
 const flatRecs = () => { try { return cleanRecords(JSON.parse(store.get(FLAT_REC) || '{}')); } catch { return {}; } };
 const tyreNow = () => G.curBike().tyreType || 'camera';
 function flatStart(cause) {
-  const g = A.game, s = A.session, V = G.V; if (A.mode !== 'keys' || !g || g.over || !s || !s.active || A.flat) return;
+  const g = A.game, s = A.session, V = G.V; if (A.mode !== 'keys' || !g || g.over || !s || !s.active || A.flat || A.flatGuard) return;
   const type = tyreNow();
   if (sealed(type, cause)) { g.sealed++; if (!quiet()) Au.hiss(0.5); toast('Pssst… il lattice ha tappato il buco: si continua!'); D.log('game.flat', { cause, type, sealed: true }); return; }
   const wheel = pickWheel();
@@ -384,7 +384,14 @@ function flatStart(cause) {
 }
 /** a ogni immagine: real = secondi veri (il cronometro del cambio), vs = secondi di gioco (le forature a caso) */
 function flatTick(real, vs) {
-  const s = A.session, g = A.game, f = A.flat; if (!s || !s.active || !g || g.over) return;
+  const s = A.session, g = A.game, f = A.flat, V = G.V; if (!s || !g || g.over) return;
+  if (flatUI) flatUI.paused(!!f && f.phase === 'fix' && !s.active);      // in pausa i tasti del cambio non si vedono: la pausa non aiuta a fare il record
+  if (!s.active) return;
+  if (A.flatGuard) {                                                    // gomma cambiata: al sicuro finché non riparti davvero, poi 2 s di protezione (lampeggia)
+    if (s.speed > 0.5) V.footDown = false;
+    if (s.speed > 2) { A.flatGuard = false; V.safe = false; V.inv = 2; }
+    return;
+  }
   if (!f) { if (rollFlat(tyreNow(), vs, s.speed)) flatStart('caso'); return; }
   if (f.phase === 'stop') {
     if (s.speed >= 0.3) return;
@@ -410,10 +417,10 @@ function flatDone() {
   if (flatUI) flatUI.result({ c, medal: m, best: rec.best, prev: rec.prev });
   if (rec.best && rec.prev && !quiet()) Au.bell();
   D.log('game.flat.done', { type: c.type, wheel: c.wheel, steps: n, t: D.round(c.t, 1), err: c.err, total: D.round(t, 1), medal: m, best: rec.best });
-  A.flat = null; V.safe = false; V.flat = null; V.footDown = false; V.inv = 2; V.latT = V.rest;      // si riparte con 2 s di protezione
+  A.flat = null; A.flatGuard = true; V.flat = null; V.latT = V.rest;      // gomma nuova; V.safe e il piede a terra restano finché non riparti (flatTick)
   clearTimeout(flatHideT); flatHideT = setTimeout(() => { if (!A.flat && flatUI) flatUI.hide(); }, 4500);
 }
-function flatReset() { A.flat = null; clearTimeout(flatHideT); const V = G.V; V.safe = false; V.flat = null; V.footDown = false; if (flatUI) flatUI.hide(); }
+function flatReset() { A.flat = null; A.flatGuard = false; clearTimeout(flatHideT); const V = G.V; V.safe = false; V.flat = null; V.footDown = false; if (flatUI) flatUI.hide(); }
 
 /* ---------- controlli ---------- */
 function ready() {
@@ -810,7 +817,7 @@ function frameBody(now) {
     const leanT = clamp((curveAt(V.dist + 12) - curveAt(V.dist)) / 6, -1, 1) * clamp(s.speed / 6, 0, 1) + (V.latT - V.lat) * clamp(s.speed / 8, 0, 1) * 0.5;
     V.lean += (leanT - V.lean) * Math.min(1, real * 3);
     V.Hc += ((74 - s.grade * 1.8) - V.Hc) * Math.min(1, real * 0.6);
-    G.updateGestures(real, V); G.updateWorld(real); if (A.mode === 'keys' && s.active) { gameTick(); flatTick(real, vs); }
+    G.updateGestures(real, V); G.updateWorld(real); if (A.mode === 'keys') { if (s.active) gameTick(); flatTick(real, vs); }
     if (A.route) { const pl = A.route.placeAt(V.dist); const nm = pl ? pl.n : ''; if (nm && nm !== A.lastPlace) { A.lastPlace = nm; const en = $('envName'); en.textContent = '📍 ' + nm.toUpperCase(); en.classList.add('show'); setTimeout(() => en.classList.remove('show'), 3500); } else if (!nm) A.lastPlace = ''; }
     if (V.env !== lastEnv && !(A.route && A.lastPlace)) { lastEnv = V.env; const en = $('envName'); en.textContent = G.ENV_NAME[V.env]; en.classList.add('show'); setTimeout(() => en.classList.remove('show'), 3500); }
   }

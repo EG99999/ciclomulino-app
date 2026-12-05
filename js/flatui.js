@@ -68,6 +68,8 @@ export function flatUi(el) {
         + `<div>${m ? `<span class="medal" style="--m:${m[1]}">${m[0]}</span>` : '<span class="medal none">NESSUNA MEDAGLIA</span>'}${r.best ? ` <span class="rec">${r.prev ? 'NUOVO RECORD! (prima ' + fmtS(r.prev) + ')' : 'PRIMO RECORD'}</span>` : ''}</div>`
         + `<div class="fl-lim">Medaglie: ${lim} s</div>`;
     },
-    hide() { el.hidden = true; clearTimeout(fl); el.classList.remove('ok', 'err'); }
+    /** in pausa niente tasti a schermo (si vedono di nuovo alla ripresa) */
+    paused(on) { el.classList.toggle('paused', on); },
+    hide() { el.hidden = true; clearTimeout(fl); el.classList.remove('ok', 'err', 'paused'); }
   };
 }
