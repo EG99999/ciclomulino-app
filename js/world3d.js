@@ -691,6 +691,7 @@ void main(){
     const body = M.part(0.2, 0.155, 0.03, 0x15151c, 0, -0.2, -0.62, g); body.rotation.x = -0.5;
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.135), new THREE.MeshBasicMaterial({ map: tex, fog: false })); scr.position.set(0, 0, 0.0165); body.add(scr);   // lo schermo è figlio della scatola: stessa inclinazione, niente sovrapposizioni
     this.fpCc = { cv, tex, scr, body, sig: '', on: bk.computer !== false };          // senza ciclocomputer (scelto nella scheda Bici) lo schermo non c'è
+    if (this.matR !== this.matV) g.traverse(o => { if (o.isMesh && o.material.vertexColors) o.material = this.matR; });      // Mattoncini: plastica opaca anche qui (la lucida, ferma davanti all'occhio, col sole alle spalle diventava tutta bianca)
     this.persp.add(g); this.fp = g;
   }
   /** obiettivo della camera prospettica (gradi): cambia solo quando serve */
