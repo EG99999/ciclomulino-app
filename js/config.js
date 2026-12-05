@@ -7,10 +7,17 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-05 forature-1';
+export const BUILD = '2026-12-05 mattoncini-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 30;
+export const VERSION = 31;
 export const NOVITA = [
+  { v: 31, data: '2026-12-05', voci: [
+    'Nuovo stile «Mattoncini» (tasto 7): tutto fatto di blocchi di plastica lucida coi bottoncini in cima, coi colori vivaci di una scatola di giochi',
+    'Strada e prati a piastre: vicino a te si vedono i bottoncini, in lontananza le piastre restano lisce (così resta fluido)',
+    'Il ciclista è fatto di mattoncini impilati coi colori esatti della tua divisa: testa a cubo, casco a piastra con un bottoncino',
+    'La bici ha il telaio a travi quadre coi fori e i perni grigi nei giunti; ruote tonde. Auto, furgoni, pedoni e animali sono a mattoncini, coi bottoncini sul tetto',
+    'Mentre pedali i riquadri (numeri, step, menu, cambio gomma, fine partita) diventano mattoncini colorati coi bottoncini; Home, Allenamenti e Impostazioni restano come prima',
+    'Si sceglie da Impostazioni → Grafica, nella prima configurazione o col tasto 7; anche l’anteprima nella scheda Bici è a mattoncini'] },
   { v: 30, data: '2026-12-05', voci: [
     'Nel gioco (tastiera) le gomme si bucano: nelle buche e a volte a caso, anche se non salti niente. Le buche non tolgono più vite: forano',
     'Forato: la bici accosta sul bordo e ti fermi, al sicuro (il traffico passa). Poi cambi la gomma premendo i tasti a schermo nell’ordine giusto, frecce e SPAZIO, e vedi anche i due passi dopo',

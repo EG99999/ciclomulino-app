@@ -6,16 +6,17 @@
 import * as M from './models3d.js';
 import * as G from './scene.js';
 
-const RES = { ps1: 0.4, voxel: 1, iso: 1, ps2: 0.8 };            // risoluzione per stile: PS1 a pixel grossi, PS2 un filo morbida, Realistico nitido
+const RES = { ps1: 0.4, voxel: 1, iso: 1, ps2: 0.8 };            // risoluzione per stile: PS1 a pixel grossi, PS2 un filo morbida, Realistico e Mattoncini nitidi
+const SHARP = { real: true, brick: true };
 const C = { z: -0.11, y: 0.86, yBike: 0.5, hw: 0.95, hh: 1.05, hhBike: 0.6 };   // centro della bici (fra i mozzi), mezza lunghezza e mezza altezza da far stare nel riquadro (con e senza ciclista)
 
 /** apre l'anteprima su un canvas; o.style = stile in uso. Restituisce { update(), toggleRider(), rider, dispose() } o null senza WebGL */
 export function bikeView(canvas, o = {}) {
   const THREE = window.THREE; if (!THREE || !canvas) return null;
   let R;
-  try { R = new THREE.WebGLRenderer({ canvas, antialias: o.style === 'real', alpha: true }); } catch (e) { return null; }
+  try { R = new THREE.WebGLRenderer({ canvas, antialias: !!SHARP[o.style || 'real'], alpha: true }); } catch (e) { return null; }
   const style = o.style || 'real', dpr = Math.min(window.devicePixelRatio || 1, 2);
-  R.setPixelRatio(style === 'real' ? dpr : (RES[style] || 1) * Math.min(dpr, 1.5));
+  R.setPixelRatio(SHARP[style] ? dpr : (RES[style] || 1) * Math.min(dpr, 1.5));
   canvas.style.imageRendering = style === 'ps1' || style === 'voxel' ? 'pixelated' : '';
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1.3, 0.1, 60);
   const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(-3, 6, 2.5);

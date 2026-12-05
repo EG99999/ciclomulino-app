@@ -23,22 +23,23 @@ test('ogni carrozzeria del traffico ha modello 3D, sprite e misure uguali alla s
   }
 });
 
-test('modelli 3D dentro la scatola del traffico (specchietti e paraurti compresi), a blocchi e nel Realistico', () => {
-  for (const smooth of [false, true]) {
-    M.setSmooth(smooth);
+test('modelli 3D dentro la scatola del traffico (specchietti e paraurti compresi), a blocchi, nel Realistico e a Mattoncini', () => {
+  for (const mode of ['blocchi', 'Realistico', 'Mattoncini']) {
+    const smooth = mode === 'Realistico', brick = mode === 'Mattoncini', top = brick ? 0.11 : 0;      // Mattoncini: i bottoncini sul tetto sporgono di 10,5 cm (di lato e in lunghezza restano dentro)
+    M.setSmooth(smooth); M.setBrick(brick);
     for (const [b, B] of Object.entries(BODY)) for (const k of [0, 1, 2]) {
       const g = M.vehicleMesh(b, new THREE.Color('#a8282c'), k), box = new THREE.Box3(), one = new THREE.Box3(); let blobs = 0;
       g.updateMatrixWorld(true);
       g.traverse(o => { if (!o.isMesh) return; if (o.userData.blob) { blobs++; return; } o.geometry.computeBoundingBox(); one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); box.union(one); });
-      const tag = `${b} (${smooth ? 'Realistico' : 'a blocchi'})`, L = box.max.z - box.min.z, W = box.max.x - box.min.x;
+      const tag = `${b} (${mode})`, L = box.max.z - box.min.z, W = box.max.x - box.min.x;
       assert.ok(box.max.x <= B.hw + 1e-6 && box.min.x >= -B.hw - 1e-6, `${tag}: largo ${W.toFixed(2)} m, la scatola ${(2 * B.hw).toFixed(2)}`);
       assert.ok(box.max.z <= B.hl + 1e-6 && box.min.z >= -B.hl - 1e-6, `${tag}: lungo ${L.toFixed(2)} m, la scatola ${(2 * B.hl).toFixed(2)}`);
-      assert.ok(box.max.y <= B.h + 1e-6 && box.min.y >= -1e-6, `${tag}: alto ${box.max.y.toFixed(2)} m, la scatola ${B.h}`);
+      assert.ok(box.max.y <= B.h + top + 1e-6 && box.min.y >= -1e-6, `${tag}: alto ${box.max.y.toFixed(2)} m, la scatola ${B.h}`);
       assert.ok(W > 2 * B.hw * 0.8 && L > 2 * B.hl * 0.85 && box.max.y > B.h * 0.85, `${tag}: riempie la sua scatola (${L.toFixed(2)} × ${W.toFixed(2)} × ${box.max.y.toFixed(2)} m)`);
       assert.equal(blobs, 1, tag + ': una sola ombra finta');
     }
   }
-  M.setSmooth(false);
+  M.setSmooth(false); M.setBrick(false);
 });
 
 test('sprite HD-2D dei mezzi: disegnati tutti dentro la loro tela, da dietro e di fronte', () => {

@@ -39,7 +39,7 @@ export function remoteSettings(r, s) {
 /* Validazione a whitelist: ogni valore (da localStorage o da un file importato) è controllato per tipo e intervallo.
    Chiavi sconosciute vengono scartate; stringhe e colori non conformi tornano al valore precedente. */
 const HEX = /^#[0-9a-f]{6}$/i, GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, IMG = /^data:image\/png;base64,[A-Za-z0-9+/=]{1,8000}$/, SLUG = /^[\w.-]{0,60}$/, SESS = /^[\w .:+\-/]{0,80}$/;
-const ENUM = { planMode: ['local', 'onedrive', 'own'], ftpMode: ['plan', 'personal'], style: ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2'],
+const ENUM = { planMode: ['local', 'onedrive', 'own'], ftpMode: ['plan', 'personal'], style: ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2', 'brick'],
   'myBike.group': ['sram', 'shimano', 'campagnolo'], 'myBike.groupColor': ['nero', 'grigio', 'argento'], 'myBike.tyre': ['nero', 'marrone'], 'myBike.tyreType': ['tubeless', 'camera', 'tubolare'], 'bikeColor.tyreType': ['', 'tubeless', 'camera', 'tubolare'], 'myBike.cockpit': ['auto', 'int', 'semi', 'classic'] };
 const NUM = { wheelMm: [1000, 2600], vol: [0, 1], weight: [0, 300], height: [0, 250], ftp: [0, 600], hrMax: [0, 250], quality: [1, 3], wizStep: [0, 50], 'bikeColor.deep': [-1, 3], 'myBike.wheels': [0, 3], 'myBike.bottles': [0, 2], 'lastPick.start': [0, 1e7] };
 const COLORS = new Set(['kit.jersey', 'kit.jersey2', 'kit.shorts', 'kit.helmet', 'kit.skin', 'kit.emblemColor', 'bikeColor.frame', 'bikeColor.accent',

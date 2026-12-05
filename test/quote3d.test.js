@@ -5,7 +5,7 @@
 // i pedoni non entrano negli edifici, la transenna dei lavori è larga quanto quella che il ciclista evita.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import * as G from '../js/scene.js';
-import { World3D, STYLES, pedLat, SPRITE_SIZE, FAR_PICK, EXTRA_LAT } from '../js/world3d.js';
+import { World3D, STYLES, STUD, pedLat, SPRITE_SIZE, FAR_PICK, EXTRA_LAT } from '../js/world3d.js';
 import { readFileSync } from 'node:fs';
 import * as M from '../js/models3d.js';
 import { Path } from '../js/path3d.js';
@@ -25,7 +25,7 @@ class Obj3 { constructor() { this.children = []; this.userData = {}; this.positi
 class Mesh extends Obj3 { constructor(g, m) { super(); this.geometry = g; this.material = m; } }
 class Geo { constructor() { this.attributes = {}; } setAttribute(k, v) { this.attributes[k] = v; } setIndex(i) { this.index = i; } computeVertexNormals() {} dispose() {} }
 globalThis.THREE = { Color, Group: Obj3, Mesh, BufferGeometry: Geo, Float32BufferAttribute: class { constructor(a, n) { this.array = a; this.itemSize = n; } },
-  MeshLambertMaterial: class {}, MeshBasicMaterial: class {}, SpriteMaterial: class { constructor(o) { Object.assign(this, o); } }, Sprite: class extends Obj3 { constructor(m) { super(); this.material = m; } }, DoubleSide: 2 };
+  MeshLambertMaterial: class {}, MeshBasicMaterial: class {}, MeshPhongMaterial: class {}, SpriteMaterial: class { constructor(o) { Object.assign(this, o); } }, Sprite: class extends Obj3 { constructor(m) { super(); this.material = m; } }, DoubleSide: 2 };
 
 /* ---------- un World3D senza WebGL: solo la costruzione dei pezzi di mondo ---------- */
 const V = G.V;
@@ -33,6 +33,7 @@ Object.assign(V, { theme: 'country', hazards: true, traffic: true, clearAt: null
 function world(key) {
   const w = Object.create(World3D.prototype);
   Object.assign(w, { style: STYLES[key], key, path: new Path(null), route: null, sprites: new Proxy({}, { get: () => ({}) }), matV: {}, matM: {}, world: { add() {}, remove() {} }, chunks: new Map() });
+  w._buildChunk = c => { M.setBrick(key === 'brick'); return World3D.prototype._buildChunk.call(w, c); };      // Mattoncini: i modelli a blocchi coi bottoncini valgono solo per il suo stile
   const cache = new Map(), nc = new Map();
   w.chunk = c => { if (!cache.has(c)) { const g = w._buildChunk(c), n = g.children.length; w.chunks.set(c, g); cache.set(c, { T: tris(g.children[n - 3]), R: tris(g.children[n - 2]) }); } return cache.get(c); };
   w.near = d => { const c = Math.floor(d / CH); if (!nc.has(c)) { const a = w.chunk(c - 1), b = w.chunk(c), e = w.chunk(c + 1); nc.set(c, { T: [...a.T, ...b.T, ...e.T], R: [...a.R, ...b.R, ...e.R] }); } return nc.get(c); };   // un incrocio o un'immissione a cavallo di due pezzi sta in uno solo
@@ -76,7 +77,7 @@ function check(t, key, rs, lim) {
 }
 test('auto degli incroci: sempre sulla strada laterale, che segue il terreno anche dove scende (in ogni stile)', t => {
   const zs = [...new Set(G.crossers.map(x => x.zc))];                         // le corsie vere delle auto (una per senso)
-  for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2']) {
+  for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2', 'brick']) {
     const w = world(key), W = STYLES[key].W, rs = [];
     for (const d of zs) for (let lat = -43.3; lat <= 43.3; lat += 0.7) if (Math.abs(lat) <= W - 2) rs.push(measure(w, d, lat, f => w._sideCarY(d, lat, f), true));   // in iso oltre il bordo l'auto non si disegna
     assert.ok(rs.length > 500, key + ': punti ' + rs.length);
@@ -95,7 +96,7 @@ function autoSamples(seconds = 260) {
 test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (piazza, curva della strada laterale, corsia di accelerazione, strada)", t => {
   const S = autoSamples();
   assert.ok(S.some(s => s.st === 'in') && S.some(s => s.kind === 'ring') && S.some(s => s.st === 'ramp'), 'campioni di tutti i tipi');
-  for (const key of ['voxel', 'ps1', 'hd2d', 'real', 'ps2']) {
+  for (const key of ['voxel', 'ps1', 'hd2d', 'real', 'ps2', 'brick']) {
     const w = world(key), rs = S.map(s => { const c = { kind: s.kind, m: s.m }; return measure(w, s.z, s.m, f => w._autoY(c, s.z, f), s.kind === 'ring' || Math.abs(s.m) > ROAD_HALF, s.kind + '/' + s.st); });
     check(t, key, rs, { car: 0.06, follow: 0.1, buried: 0.02, air: 0.25 });        // 0,06: sulla strada la riga di mezzeria è 5 cm più alta dell'asfalto
   }
@@ -105,7 +106,7 @@ test("auto delle rotonde e delle immissioni: sempre sull'asfalto sotto di loro (
 const captured = [];
 for (const D of [M.DECOR, M.DECOR_REAL]) for (const k of Object.keys(D)) { const fn = D[k]; D[k] = (m, x, y, z, yaw, kk, side, env) => { captured.push({ type: k, x, y, z, yaw, k: kk, side }); return fn(m, x, y, z, yaw, kk, side, env); }; }      // anche i modelli del Realistico
 test('scenario: posato sul terreno come lo disegna la mesh (niente alberi sospesi o sepolti)', () => {
-  for (const key of ['voxel', 'ps1', 'iso', 'real']) {
+  for (const key of ['voxel', 'ps1', 'iso', 'real', 'brick']) {
     const w = world(key); let worst = 0, n = 0;
     for (let c = 0; c < 30; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
     assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
@@ -269,7 +270,7 @@ test('scenario: ogni tipo che il mondo mette ha modello a blocchi, ingombro (DEC
 test('paese nel mondo 3D (PAESE bloccato): case e chiesa posate sul terreno, fuori dalle strade delle auto, in ogni stile', () => {
   V.theme = 'city';
   try {
-    for (const key of ['voxel', 'ps1', 'iso', 'real']) {
+    for (const key of ['voxel', 'ps1', 'iso', 'real', 'brick']) {
       const w = world(key); let worst = 0, n = 0, types = new Set();
       for (let c = 0; c < 24; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { types.add(it.type); const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
       assert.ok(types.has('casa') && types.has('chiesa') && types.has('lamp'), key + ': ' + [...types].join(', '));
@@ -281,7 +282,7 @@ test('cartelli nel mondo 3D: inizio e fine del paese col suo nome, in ogni stile
   const th = V.theme; V.theme = 'auto';
   try {
     const t = G.townOf(2800); assert.ok(t && t.name);
-    for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2']) {
+    for (const key of ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2', 'brick']) {
       const w = world(key), signs = []; for (let c = 20; c < 33; c++) signs.push(...w._buildChunk(c).userData.signs);
       assert.deepEqual(signs.map(s => s.kind + ' ' + s.name), ['in ' + t.name, 'out ' + t.name], key);
       assert.ok(signs[0].d < t.start && signs[0].d > t.start - 12 && signs[1].d > t.start + 800, key + ': ' + signs.map(s => s.d).join(', '));
@@ -319,6 +320,51 @@ test('stile PS2: stesse forme del Realistico, immagine a 640 morbida, niente omb
     assert.equal(cnt(world('ps2')._buildChunk(c)), cnt(world('real')._buildChunk(c)), 'pezzo ' + c + ': stessa geometria del Realistico');
   }
   const src = f => readFileSync(new URL('../js/' + f, import.meta.url), 'utf8');
-  assert.match(src('main.js'), /Digit6: 'ps2'/); assert.match(src('main.js'), /'real', 'ps2'\]\.includes\(S\.style\)/);
-  assert.match(src('settings.js'), /style: \[[^\]]*'ps2'\]/); assert.match(src('screens.js'), /\['ps2', 'PS2/); assert.match(src('onboarding.js'), /\['ps2', 'PS2'\]/);
+  assert.match(src('main.js'), /Digit6: 'ps2'/); assert.match(src('main.js'), /'real', 'ps2'(, '\w+')*\]\.includes\(S\.style\)/);
+  assert.match(src('settings.js'), /style: \[[^\]]*'ps2'(, '\w+')*\]/); assert.match(src('screens.js'), /\['ps2', 'PS2/); assert.match(src('onboarding.js'), /\['ps2', 'PS2'\]/);
+});
+
+// 5 dic 2026 (scelte di Elia): settimo stile «Mattoncini», col tasto 7. Mondo a blocchi coi bottoncini (veri solo vicino al ciclista),
+// plastica lucida con ombre vere, colori vivaci da scatola; nessun marchio
+test('stile Mattoncini: flag, tasto 7, menu e prima apertura; colori della scatola', () => {
+  const B = STYLES.brick;
+  assert.ok(B.brick && B.hi && B.shadows && B.mountains && B.quant > 0 && !B.sprite && !B.rg, 'flag dei Mattoncini');
+  assert.ok(STUD.far <= 60 && STUD.fade > 0 && STUD.max >= 8000, 'bottoncini veri solo vicino');
+  for (const c of M.BRICK_PAL) assert.equal(M.brickHex(c), c, 'un colore della scatola resta lui');
+  for (const c of [0x6b4a2b, 0x2f7a30, 0xe8d8b8, 0x7a7a88, 0x123456, 0xffffff, 0]) assert.ok(M.BRICK_PAL.includes(M.brickHex(c)), 'ogni colore diventa uno della scatola');
+  const src = f => readFileSync(new URL('../js/' + f, import.meta.url), 'utf8');
+  assert.match(src('main.js'), /Digit7: 'brick'/); assert.match(src('main.js'), /'ps2', 'brick'\]\.includes\(S\.style\)/);
+  assert.match(src('settings.js'), /style: \[[^\]]*'brick'\]/); assert.match(src('screens.js'), /\['brick', 'Mattoncini/); assert.match(src('onboarding.js'), /\['brick', 'Mattoncini'\]/);
+  assert.match(src('bikeview.js'), /SHARP = \{[^}]*brick: true/, 'anteprima della bici nitida come il Realistico');
+});
+test('Mattoncini: i bottoncini coperti da un altro blocco spariscono, quelli in cima restano', () => {
+  M.setBrick(true);
+  try {
+    const live = m => { let n = 0; for (let j = 6; j < m.studs.length; j += 7) if (m.studs[j] > 0) n++; return n; };
+    const m = new M.Merger(); m.studs = [];
+    m.box(2, 1, 2, 0xd01e1e, 10, 0, 10); assert.equal(m.studs.length / 7, 16, '2 x 2 m: 4 x 4 bottoncini');
+    m.box(1, 1, 1, 0xd01e1e, 10, 1, 10); assert.equal(live(m), 12 + 4, 'il blocco sopra copre i 4 in mezzo e ne mette 4 suoi');
+    m.box(1, 1, 1, 0xd01e1e, 10, 2, 10, Math.PI / 2); assert.equal(live(m), 12 + 4, 'un blocco girato di 90 gradi appoggiato sopra copre i 4 di quello sotto');
+    const r = new M.Merger(); r.studs = []; r.box(2, 1, 2, 0x2ea84a, 0, 0, 0); r.box(4, 0.3, 4, 0x2ea84a, 0, 3, 0); assert.equal(live(r), 16 + 64, 'un blocco sospeso più in alto non copre niente');
+    const n = new M.Merger(); n.box(2, 1, 2, 0xd01e1e, 0, 0, 0); assert.equal(n.studs, undefined, 'fuori dal mondo (bici, omino) niente bottoncini');
+  } finally { M.setBrick(false); }
+  const v = new M.Merger(); v.studs = []; v.box(2, 1, 2, 0xd01e1e, 0, 0, 0); assert.equal(v.studs.length, 0, 'negli altri stili niente bottoncini');
+});
+test('Mattoncini: terreno a piastre di un colore solo, rivolte in su; bottoncini del terreno posati sulla piastra', () => {
+  for (const th of ['country', 'hills', 'mountains', 'city']) {
+    V.theme = th;
+    try {
+      const w = world('brick'), o = world('voxel');
+      for (const c of [3, 20]) {
+        const g = w._buildChunk(c), n = g.children.length, T = g.children[n - 3].geometry;
+        assert.ok(Array.isArray(g.userData.studs) && g.userData.studs.length % 7 === 0, th + ': bottoncini dello scenario');
+        assert.equal(o._buildChunk(c).userData.studs, null, th + ': negli altri stili no');
+        const col = T.attributes.color.array; for (let i = 0; i < col.length; i += 9) assert.ok(col[i] === col[i + 3] && col[i + 3] === col[i + 6] && col[i + 1] === col[i + 4] && col[i + 2] === col[i + 5], th + ': piastra di un colore solo');
+        const nr = T.attributes.normal.array; for (let i = 1; i < nr.length; i += 3) assert.ok(nr[i] > 0, th + ': le piastre guardano in su');
+      }
+      let n = 0, worst = 0;
+      for (let d = 2410; d < 2440; d += 0.5) { const ch = w.near(d), row = w._studRow(d); for (let j = 0; j < row.length; j += 6) { const g = top(heightsAt(ch.T, row[j], row[j + 2])); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(row[j + 1] - g)); } }
+      assert.ok(n > 500, th + ': bottoncini ' + n); assert.ok(worst < 0.02, th + ': bottoncino staccato dalla piastra di ' + worst.toFixed(3) + ' m');
+    } finally { V.theme = 'country'; }
+  }
 });

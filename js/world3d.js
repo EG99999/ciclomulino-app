@@ -30,8 +30,27 @@ export const STYLES = {
   real: { name: 'Realistico', px: 1, hi: true, rg: true, levels: 0, dither: 0, blur: 0, bloom: 0, vig: 0.16, grain: 0, grade: 1, top: 0x3a86dc, bottom: 0xd5e6f1, fog: [0xd5e6f1, 110, 330], W: 110, amp: 9, quant: 0, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xdcecff, 0x7c8b58, 0.58], sun: [0xfff1dc, 1.2], sprite: false, mountains: false, alps: true, shadows: true, smooth: true, flat: false, view: 300 },
   // PS2 (5 dic 2026, scelte di Elia: «PS2 classico», di giorno, sesto stile col tasto 6): le forme morbide del Realistico (rg) disegnate a 640 pixel
   // di larghezza e ingrandite morbide (vw, soft), senza ombre vere; nebbia lontana, bagliore leggero, colori un po' slavati (grade < 0), Prealpi a nord
-  ps2: { name: 'PS2', px: 2, vw: 640, soft: true, rg: true, levels: 0, dither: 0, blur: 0, bloom: 0.18, vig: 0.22, grain: 0, grade: -2.6, top: 0x3f7fcf, bottom: 0xd3e1ea, fog: [0xcfdde8, 40, 235], W: 100, amp: 9, quant: 0, lim: 40, skirt: false, ortho: false, fov: 60, hemi: [0xdcecff, 0x7c8b58, 0.72], sun: [0xfff1dc, 1.0], sprite: false, mountains: false, alps: true, smooth: true, flat: false, view: 250 }
+  ps2: { name: 'PS2', px: 2, vw: 640, soft: true, rg: true, levels: 0, dither: 0, blur: 0, bloom: 0.18, vig: 0.22, grain: 0, grade: -2.6, top: 0x3f7fcf, bottom: 0xd3e1ea, fog: [0xcfdde8, 40, 235], W: 100, amp: 9, quant: 0, lim: 40, skirt: false, ortho: false, fov: 60, hemi: [0xdcecff, 0x7c8b58, 0.72], sun: [0xfff1dc, 1.0], sprite: false, mountains: false, alps: true, smooth: true, flat: false, view: 250 },
+  // Mattoncini (v31, scelte di Elia): tutto a blocchi coi bottoncini, colori vivaci da scatola, plastica lucida e nitida con le ombre vere come il Realistico;
+  // terreno a piastre (gradini di un mattoncino, 1,2 m), strada grigia, montagne a gradoni; bottoncini veri solo vicino al ciclista (_studs)
+  brick: { name: 'Mattoncini', px: 1, hi: true, brick: true, levels: 0, dither: 0, blur: 0, bloom: 0, vig: 0.12, grain: 0, grade: 0.8, top: 0x2f86e6, bottom: 0xd4ecff, fog: [0xd4ecff, 150, 380], W: 90, amp: 9, quant: 1.2, lim: 40, skirt: false, ortho: false, fov: 58, hemi: [0xeef6ff, 0x6f8f52, 0.62], sun: [0xfff4e2, 1.15], sprite: false, mountains: true, mtnCol: [0x63676c, 0xa3a8ad, 0xf4f4f2], mtnSnow: true, shadows: true, flat: false, view: 280 }
 };
+/** Mattoncini: bottoncini (passo, raggio e altezza in m: le proporzioni dei mattoncini veri); ci sono da `back` m dietro a `far` m dal ciclista e fino a `lat` m
+ *  di lato, negli ultimi `fade` m si abbassano fino a sparire; al più `max` (budget misurato: ~14 000 × 24 triangoli, 60 fps sulla Intel UHD 630) */
+export const STUD = { p: 0.5, r: 0.15, h: 0.105, far: 46, fade: 8, back: 9, lat: 20, max: 14000 };
+/** Mattoncini: colori delle piastre del terreno per ambiente (campi a riquadri) */
+const ROAD_K = 0x585c62;                              // Mattoncini: asfalto (grigio scuro delle piastre stradali)
+/** un bottoncino: cilindro di 8 lati col tappo (senza fondo), dal piano a STUD.h sopra (parte 4 cm più in basso: sui gradini non resta sospeso) */
+function studGeo() {
+  const n = 8, p = [], nr = [], ix = [], r = STUD.r, y0 = -0.04, y1 = STUD.h;
+  for (let k = 0; k <= n; k++) { const a = k / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); p.push(r * c, y0, r * s, r * c, y1, r * s); nr.push(c, 0, s, c, 0, s); }
+  for (let k = 0; k < n; k++) { const i = k * 2; ix.push(i, i + 1, i + 3, i, i + 3, i + 2); }
+  const t = p.length / 3; p.push(0, y1, 0); nr.push(0, 1, 0);
+  for (let k = 0; k <= n; k++) { const a = k / n * 2 * Math.PI; p.push(r * Math.cos(a), y1, r * Math.sin(a)); nr.push(0, 1, 0); }
+  for (let k = 0; k < n; k++) ix.push(t, t + 2 + k, t + 1 + k);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nr, 3)); g.setIndex(ix); return g;
+}
+const BRICK_FIELDS = { country: [0x2ea84a, 0xa8cf3a, 0xf9cf26, 0x1d6b39, 0xa08454, 0x2ea84a, 0xa8cf3a], hills: [0xa8cf3a, 0x1d6b39, 0x2ea84a, 0xa8cf3a, 0xe2cc93], mountains: [0x1d6b39, 0x2ea84a, 0x1d6b39, 0xa8cf3a], city: [0x2ea84a, 0xa8cf3a, 0x1d6b39] };
 /** sole del Realistico: da sud-est, alto 31° (+z = nord, x = −est). Lo stesso vettore per il disco nel cielo, la luce e le ombre */
 const SUN = (([x, y, z]) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; })([-0.42, 0.52, -0.74]);
 const HI_SCALE = [1, 0.85, 0.72, 0.6];                 // risoluzione adattiva del Realistico: si scende di un gradino se i fotogrammi arrivano lenti
@@ -136,7 +155,7 @@ void main(){
       const want = wk ? 'wk' + G.wkGen() : 'gen'; if (!this.route && want !== this._pathKind) { this._pathKind = want; this.path = new Path(null, wk ? d => G.wkGrade(d) : null); this._cutGen = G.wkCut().gen; }
       this.clearWorld(); return;
     }
-    if (!wk) return; const c = G.wkCut(); if (c.gen === this._cutGen) return; this._cutGen = c.gen; this._kc.clear(); this.path.cutY(c.at);
+    if (!wk) return; const c = G.wkCut(); if (c.gen === this._cutGen) return; this._cutGen = c.gen; this._kc.clear(); this._studRows = null; this.path.cutY(c.at);
     for (const [k, old] of this.chunks) if (k * CH >= c.at - 1e-6) { this.chunks.set(k, this._buildChunk(k)); this._dispose(old); }      // prima il nuovo, poi via il vecchio: la strada non sparisce mai
   }
   setStyle(key) {
@@ -144,13 +163,14 @@ void main(){
     this.scene.background = new THREE.Color(st.bg || st.bottom); this.scene.fog = st.fog ? new THREE.Fog(st.fog[0], st.fog[1], st.fog[2]) : null;
     this.sky.material.uniforms.top.value.set(st.top); this.sky.material.uniforms.bottom.value.set(st.bottom);
     this.hemi.color.set(st.hemi[0]); this.hemi.groundColor.set(st.hemi[1]); this.hemi.intensity = st.hemi[2]; this.sun.color.set(st.sun[0]); this.sun.intensity = st.sun[1];
-    M.setSmooth(!!st.smooth); this.sky.material.uniforms.sunDir.value.set(...(st.hi ? [SUN.x, SUN.y, SUN.z] : [-0.5, 0.35, -0.6])).normalize();
+    M.setSmooth(!!st.smooth); M.setBrick(!!st.brick); this.sky.material.uniforms.sunDir.value.set(...(st.hi ? [SUN.x, SUN.y, SUN.z] : [-0.5, 0.35, -0.6])).normalize();
     const u = this.qMat.uniforms; u.grade.value = st.grade || 0; u.levels.value = st.levels; u.dither.value = st.dither; u.blur.value = st.blur; u.focus.value = st.focus || 0.58; u.bloom.value = st.bloom; u.vig.value = st.vig; u.grain.value = st.grain;
     this.persp.fov = st.fov; this.persp.far = st.view + 450; this.persp.updateProjectionMatrix();     // +450: le montagne lontane (fino a ~570 m) non vengono tagliate dal piano lontano
-    this.matV = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.matV = st.brick ? new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 70, specular: 0x3a3a3a }) : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });      // Mattoncini: plastica lucida
+    this.matR = st.brick ? new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 24, specular: 0x141414 }) : this.matV;      // strada a mattoncini: piastra opaca, senza il riflesso bianco del sole
     this.matM = st.mtn ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }) : this.matV;
     if (st.sprite && !this.sprites) this.sprites = M.makeSprites();
-    this._shadowCfg(); this._alpsOn(!!st.alps); this.hiLevel = 0; this._acc = -3000; this._dayK = 0;
+    this._shadowCfg(); this._studsOn(!!st.brick); this._alpsOn(!!st.alps); this.hiLevel = 0; this._acc = -3000; this._dayK = 0;
     this.clearWorld(); this.clearActors(); this.camInit = false; this.resize();
   }
   /** ombre vere (Realistico, qualità alta o media): mappa 2048 o 1024, bordi morbidi */
@@ -210,7 +230,7 @@ void main(){
     else this._good = 0;
   }
   /* ---------- mondo a pezzi ---------- */
-  clearWorld() { for (const g of this.chunks.values()) this._dispose(g); this.chunks.clear(); if (this.lamps) { for (const l of this.lamps.values()) this.actors.remove(l.g); this.lamps.clear(); } }
+  clearWorld() { for (const g of this.chunks.values()) this._dispose(g); this.chunks.clear(); this._studRows = null; if (this.lamps) { for (const l of this.lamps.values()) this.actors.remove(l.g); this.lamps.clear(); } }
   /** le tre luci dei semafori: una scatola per colore, accesa o spenta secondo lo stato dell'incrocio */
   _updateLights() {
     const X = G.XING, dist = V.dist, n = G.junctions.length; this.lamps = this.lamps || new Map();
@@ -264,9 +284,74 @@ void main(){
     for (let d = d0; d < d1 - 1e-6; d += 4) { if (this.envOf(d + 2) !== 'mountains') continue;
       for (const side of [-1, 1]) { const q = P.frame(d, side * EXTRA_LAT.rail), m = P.frame(d + 2, side * EXTRA_LAT.rail); E.box(0.12, 0.78, 0.12, 0x8f969c, q.x, q.y, q.z, q.yaw); E.box(0.08, 0.3, 4.05, 0xc5cacf, m.x, m.y + 0.42, m.z, m.yaw); } }
   }
+  /** Mattoncini: colore della piastra del terreno nel riquadro di centro (d, lat): banchina grigia, campi a riquadri, in Prealpi roccia e neve in alto */
+  _groundBrick(d, lat) {
+    const a = Math.abs(lat), env = this.envOf(d);
+    if (a < 4.5 || env === 'city' && a < TOWN.facade) return 0xa3a8ad;
+    if (env === 'mountains') { const h = terrainH(d, lat, this.style.amp, this.style.quant); if (h > 9.5) return 0xf4f4f2; if (h > 6) return 0x63676c; }
+    const P = BRICK_FIELDS[env] || BRICK_FIELDS.country, side = lat < 0 ? 1 : 0, w = env === 'country' ? 30 : 18;
+    return P[Math.floor(hsh(Math.floor((d + side * 37) / w) * 131 + Math.floor((a - 4.5) / 15) * 17 + side * 7919) * P.length) % P.length];
+  }
+  /** Mattoncini: colore della piastra sotto il punto (d, lat) (lo stesso riquadro della mesh: righe ogni terrainStep, colonne fra i campioni laterali) */
+  _plateAt(d, lat) {
+    const s = terrainStep(this.style.quant), L = terrainLats(this.style.W); let j = 0; while (j < L.length - 2 && L[j + 1] < lat) j++;
+    return this._groundBrick(Math.floor(d / s) * s + s / 2, (L[j] + L[j + 1]) / 2);
+  }
+  /** Mattoncini: terreno a piastre, ogni riquadro di un colore pieno (vertici non condivisi). Per riquadro gli stessi due triangoli di Merger.strip:
+   *  groundH resta uguale alla mesh (scenario, pedoni e strade laterali ci stanno sopra come negli altri stili) */
+  _plates(T, rows, d0, step, lats) {
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < lats.length - 1; j++) {
+      const a = rows[i][j], b = rows[i][j + 1], c2 = rows[i + 1][j], e = rows[i + 1][j + 1], col = new THREE.Color(this._groundBrick(d0 + (i + 0.5) * step, (lats[j] + lats[j + 1]) / 2));
+      T.tri(a, b, c2, col); T.tri(b, e, c2, col);           // giro antiorario visto dall'alto: la normale va in su
+    }
+  }
+  /** Mattoncini: strada a piastre grigio scuro, righe bianche ai bordi e tratteggio bianco in mezzo */
+  _roadBrick(R, d0, d1) {
+    const P = this.path, g = new THREE.Color(ROAD_K), white = new THREE.Color(0xf4f4f2), road = [], rc = [];
+    for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, -ROAD_HALF), b = P.frame(d, ROAD_HALF); road.push([[a.x, a.y + 0.05, a.z], [b.x, b.y + 0.05, b.z]]); rc.push([g, g]); }
+    R.strip(road, rc);
+    for (const [l0, l1] of [[-3.65, -3.4], [3.4, 3.65]]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, l0), b = P.frame(d, l1); rr.push([[a.x, a.y + 0.09, a.z], [b.x, b.y + 0.09, b.z]]); cc.push([white, white]); } R.strip(rr, cc); }
+    for (let d = Math.ceil(d0 / 12) * 12; d < d1; d += 12) { const rr = [], cc = []; for (const dd of [d, d + 4]) { const a = P.frame(dd, -0.12), b = P.frame(dd, 0.12); rr.push([[a.x, a.y + 0.1, a.z], [b.x, b.y + 0.1, b.z]]); cc.push([white, white]); } R.strip(rr, cc); }
+  }
+  /** Mattoncini: i bottoncini sono un'unica mesh a istanze che segue il ciclista (non nei pezzi di mondo: 120 m sono troppi per sparire a 70 m) */
+  _studsOn(on) {
+    if (on && !this.studMesh) {
+      const s = this.studMesh = new THREE.InstancedMesh(studGeo(), new THREE.MeshPhongMaterial({ shininess: 70, specular: 0x3a3a3a }), STUD.max);
+      s.instanceMatrix.setUsage(THREE.DynamicDrawUsage); s.setColorAt(0, new THREE.Color(1, 1, 1)); s.instanceColor.setUsage(THREE.DynamicDrawUsage);      // il colore per bottoncino c'è dal primo fotogramma
+      s.frustumCulled = false; s.count = 0; this.scene.add(s);
+    }
+    if (this.studMesh) { this.studMesh.visible = on; this.studMesh.receiveShadow = on && !!this.shadows; this.studMesh.count = 0; } this._studKey = null; this._studRows = null;
+  }
+  /** una riga di bottoncini del terreno alla distanza d: [x, y, z, r, g, b] ciascuno; la banchina (4,1 m) e i campi da 4,75 a STUD.lat m, non sulle strade laterali */
+  _studRow(d) {
+    const P = this.path, st = this.style, out = [], roads = this._sideRoads(d - 1, d + 1), c = new THREE.Color(), lats = [4.1];
+    for (let l = 4.75; l <= STUD.lat + 1e-6; l += STUD.p) lats.push(l);
+    for (const side of [-1, 1]) for (const l of lats) {
+      const lat = side * l; if (onSideRoad(roads, d, lat, 0.7, 0.7) || l > TOWN.facade && this.envOf(d) === 'city') continue;      // in paese dietro le facciate ci sono le case
+      const f = P.frame(d, lat); c.setHex(this._plateAt(d, lat)); out.push(f.x, f.y + groundH(d, lat, st.amp, st.quant, st.W), f.z, c.r, c.g, c.b);
+    }
+    return out;
+  }
+  /** a ogni mezzo metro fatto: i bottoncini entro STUD.far m dal ciclista (terreno e blocchi dello scenario); negli ultimi STUD.fade m si abbassano fino a sparire */
+  _studs() {
+    const s = this.studMesh; if (!s || !s.visible) return;
+    const dist = V.dist, key = Math.round(dist * 2) + '|' + (this._gen || 0); if (key === this._studKey) return; this._studKey = key;
+    const P = this.path, rp = P.frame(dist, 0), rows = this._studRows || (this._studRows = new Map()), m = s.instanceMatrix.array, cl = s.instanceColor.array, far = STUD.far;
+    let n = 0; const fx = Math.sin(rp.yaw), fz = Math.cos(rp.yaw);
+    const put = (x, y, z, r, g, b, sc) => {
+      if (n >= STUD.max) return; const dx = x - rp.x, dz = z - rp.z; if (dx * fx + dz * fz < -STUD.back) return;      // dietro la camera non si vedono
+      const k = Math.min(1, (far - Math.hypot(dx, dz)) / STUD.fade); if (k <= 0) return;
+      const o = n * 16; m[o] = sc; m[o + 5] = sc * k; m[o + 10] = sc; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1; cl[n * 3] = r; cl[n * 3 + 1] = g; cl[n * 3 + 2] = b; n++;
+    };
+    const a = Math.floor((dist - STUD.back) / STUD.p), b = Math.ceil((dist + far) / STUD.p);
+    for (const k of rows.keys()) if (k < a || k > b) rows.delete(k);
+    for (let i = a; i <= b; i++) { let row = rows.get(i); if (!row) rows.set(i, row = this._studRow(i * STUD.p)); for (let j = 0; j < row.length; j += 6) put(row[j], row[j + 1], row[j + 2], row[j + 3], row[j + 4], row[j + 5], 1); }
+    for (let c = Math.floor((dist - STUD.back) / CH); c <= Math.floor((dist + far) / CH); c++) { const g = this.chunks.get(c), q = g && g.userData.studs; if (!q) continue; for (let j = 0; j < q.length; j += 7) if (q[j + 6] > 0) put(q[j], q[j + 1], q[j + 2], q[j + 3], q[j + 4], q[j + 5], q[j + 6] / STUD.p); }      // passo 0: coperto da un altro blocco
+    s.count = n; s.instanceMatrix.needsUpdate = true; s.instanceColor.needsUpdate = true; this.studN = n;
+  }
   /** paese: marciapiede fino alle facciate (interrotto dalle strade laterali) e sagrato davanti alla chiesa. Non sono strade: mezzi e pedoni non ci salgono */
   _townGround(R, d0, d1, roads, town) {
-    const s0 = this._surf, col = this.style.rg ? 0xa9a59b : 0x9c978c, pav = this.style.rg ? 0xc9c0ae : 0xb8ae98; this._surf = null;
+    const s0 = this._surf, st = this.style, col = st.rg ? 0xa9a59b : st.brick ? 0xa3a8ad : 0x9c978c, pav = st.rg ? 0xc9c0ae : st.brick ? 0xe2cc93 : 0xb8ae98; this._surf = null;
     for (const side of [-1, 1]) {
       let a = null; const flush = b => { if (a != null) this._drape(R, a, b, side > 0 ? ROAD_HALF : -TOWN.facade, side > 0 ? TOWN.facade : -ROAD_HALF, col, -0.07); a = null; };
       for (let d = d0; d < d1 - 1e-6; d += 4) { const ok = this.envOf(d + 2) === 'city' && !onSideRoad(roads, d + 2, side * 5.2, 1.5, null); if (ok && a == null) a = d; if (!ok) flush(d); }
@@ -280,23 +365,23 @@ void main(){
     this._surf = [];                                  // triangoli delle strade laterali di questo pezzo (per surfY)
     // terreno
     const W = st.W, lats = terrainLats(W);          // campioni laterali: gli stessi di groundH, così ciò che sta per terra combacia con la mesh
-    const T = new M.Merger(); T.recompute = true; let rows = [], cols = [];
+    const T = new M.Merger(); T.recompute = !st.brick; let rows = [], cols = [];
     for (let d = d0; d <= d1 + 0.01; d += step) { const row = [], col = []; for (const lat of lats) { const f = P.frame(d, lat); row.push([f.x, f.y + terrainH(d, lat, st.amp, st.quant), f.z]); col.push(st.rg ? this._groundReal(d, lat) : this._groundColor(d, lat)); } rows.push(row); cols.push(col); }
-    T.strip(rows, cols);
+    if (st.brick) this._plates(T, rows, d0, step, lats); else T.strip(rows, cols);
     // strada, bordi, tratteggio
     const R = new M.Merger(); R.recompute = true;
-    if (st.rg) this._roadReal(R, d0, d1); else {
+    if (st.rg) this._roadReal(R, d0, d1); else if (st.brick) this._roadBrick(R, d0, d1); else {
       const road = [], rcol = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, -ROAD_HALF), b = P.frame(d, ROAD_HALF); road.push([[a.x, a.y + 0.05, a.z], [b.x, b.y + 0.05, b.z]]); const k = Math.floor(d / 12) % 2 ? 0x5a5a68 : 0x52525f; rcol.push([new THREE.Color(k), new THREE.Color(k)]); }
       R.strip(road, rcol);
       for (const [l0, l1] of [[-3.7, -3.4], [3.4, 3.7]]) { const rr = [], cc = []; for (let d = d0; d <= d1 + 0.01; d += 4) { const a = P.frame(d, l0), b = P.frame(d, l1); rr.push([[a.x, a.y + 0.09, a.z], [b.x, b.y + 0.09, b.z]]); const k = Math.floor(d / 8) % 2 ? 0xf0f0f0 : 0xd93a3a; cc.push([new THREE.Color(k), new THREE.Color(k)]); } R.strip(rr, cc); }
       for (let d = Math.ceil(d0 / 12) * 12; d < d1; d += 12) { const rr = [], cc = []; for (const dd of [d, d + 4]) { const a = P.frame(dd, -0.12), b = P.frame(dd, 0.12); rr.push([[a.x, a.y + 0.1, a.z], [b.x, b.y + 0.1, b.z]]); cc.push([new THREE.Color(0xf1e9b0), new THREE.Color(0xf1e9b0)]); } R.strip(rr, cc); }
     }
     // incroci con strisce pedonali
-    const D = new M.Merger();
+    const D = new M.Merger(); D.studs = st.brick ? [] : null;          // Mattoncini: i blocchi dello scenario lasciano qui i loro bottoncini (_studs)
     for (const dc of chunkCrossings(c, G.XING)) {
       if (this.envOf(dc) === 'mountains') continue;
       const Lx = Math.min(XROAD.reach, W);           // la strada laterale: ±45 m (in iso fino al bordo del diorama), 8 m lungo la strada, posata sul terreno anche dove scende sotto la strada
-      this._drape(R, dc - XROAD.half, dc + XROAD.half, -Lx, Lx, st.rg ? 0x5a5d62 : 0x555566);
+      this._drape(R, dc - XROAD.half, dc + XROAD.half, -Lx, Lx, st.rg ? 0x5a5d62 : st.brick ? ROAD_K : 0x555566);
       const jn = G.junctions[(((Math.round((dc - 360) / G.XING)) % G.junctions.length) + G.junctions.length) % G.junctions.length], sl = P.frame(dc - 8, 2.0), q = P.frame(dc - 9, ROAD_HALF + 1.4);
       D.box(3.4, 0.05, 0.5, 0xf4f4f4, sl.x, sl.y + 0.1, sl.z, sl.yaw);          // linea di stop sulla corsia di chi pedala
       if (st.rg) this._signReal(D, jn.kind, q);                                   // Realistico: palo tondo, STOP rosso, precedenza a triangolo
@@ -326,7 +411,7 @@ void main(){
       for (const it of items) { const s = this._decorSprite(it); if (s) grp.add(s); }
     } else for (const it of items) { const fn = (st.rg && M.DECOR_REAL[it.type]) || M.DECOR[it.type]; if (fn) fn(D, it.x, it.y, it.z, it.yaw, it.k, Math.sign(it.lat), it.env); }
     if (st.mountains) {                                    // montagne lontane, che sfumano nella nebbia (in PS1 sagome senza nebbia: vedi STYLES.ps1.mtn)
-      const MM = new M.Merger(), mc = st.mtn || [0x6f9a8a, 0x8a93b0, 0xf4f8ff];
+      const MM = new M.Merger(), mc = st.mtn || st.mtnCol || [0x6f9a8a, 0x8a93b0, 0xf4f8ff];
       for (let j = 0; j < 2; j++) { const seed = c * 53 + j; if (hsh(seed) < 0.55) { const side = hsh(seed + 1) < 0.5 ? -1 : 1, lat = side * (230 + hsh(seed + 2) * 140), d = d0 + hsh(seed + 3) * CH, f = P.frame(d, lat), hgt = 70 + hsh(seed + 4) * 110, w = 110 + hsh(seed + 5) * 90, hi = this.envOf(d) === 'mountains';
         MM.pyramid(w, hgt, w * 0.8, hi ? mc[1] : mc[0], f.x, f.y - 4, f.z, hsh(seed) * 3); if (hi || st.mtnSnow) MM.pyramid(w * 0.34, hgt * 0.3, w * 0.27, mc[2], f.x, f.y - 4 + hgt * 0.7, f.z, hsh(seed) * 3); } }      // neve girata come la montagna (prima girata a 0 sporgeva dai fianchi)
       grp.add(MM.mesh(this.matM || this.matV));
@@ -335,13 +420,13 @@ void main(){
     if (st.rg) { const E = new M.Merger(); this._extrasReal(E, d0, d1, roads); if (E.p.length) { const em = E.mesh(this.matV); em.receiveShadow = !!this.shadows; grp.add(em); } }
     const signs = G.townSignsAt(d0, d1, (a, b) => this._sideRoads(a, b));      // cartelli d'inizio e fine paese (niente col tema bloccato)
     for (const s of signs) this._townSign(D, grp, s); grp.userData.signs = signs;
-    const tm = T.mesh(this.matV), rm = R.mesh(this.matV), dm = D.mesh(this.matV);                   // terreno, strada e scenario restano gli ultimi tre (i test li leggono lì)
+    const tm = T.mesh(this.matV), rm = R.mesh(this.matR || this.matV), dm = D.mesh(this.matV);                   // terreno, strada e scenario restano gli ultimi tre (i test li leggono lì)
     if (this.shadows) { tm.receiveShadow = rm.receiveShadow = true; dm.castShadow = true; }
-    grp.add(tm, rm, dm); grp.userData.surf = this._surf; this._surf = null; this.world.add(grp); return grp;
+    grp.add(tm, rm, dm); grp.userData.surf = this._surf; grp.userData.studs = D.studs; this._surf = null; this._gen = (this._gen || 0) + 1; this.world.add(grp); return grp;
   }
   /** rotonda (piazza di asfalto, isola con albero, bracci laterali, cartello) o immissione (corsia di accelerazione, riga tratteggiata, strada laterale) */
   _buildFeature(D, R, f, dc, clear = false) {
-    const P = this.path, st = this.style, W = st.W, asph = st.rg ? 0x5a5d62 : 0x555566;
+    const P = this.path, st = this.style, W = st.W, asph = st.rg ? 0x5a5d62 : st.brick ? ROAD_K : 0x555566;
     if (f.type === 'round') {
       // piazza rotonda: un disco a cerchi concentrici posato su strada e terreno (segue la pendenza: prima era un piano piatto alla quota del centro)
       const rings = [0, 1.9, 4, 6, 7.2, 8.5, ROUND.r], n = 28;
@@ -597,10 +682,10 @@ void main(){
   _fpRig() {
     if (this.fp) return; const g = new THREE.Group(), K = V.kit, bk = G.curBike();
     const sh = bk.shape || {}, stem = sh.cockpit === 'int' ? bk.frame : '#16161a', tape = bk.tape || '#16161a';                          // v29: i colori della tua bici (nastro, attacco, telaio)
-    M.part(0.3, 0.05, 0.05, stem, 0, -0.34, -0.7, g); M.part(0.21, 0.052, 0.052, tape, -0.255, -0.34, -0.7, g); M.part(0.21, 0.052, 0.052, tape, 0.255, -0.34, -0.7, g);   // manubrio col nastro
+    M.part(0.3, 0.05, 0.05, stem, 0, -0.34, -0.7, g, true); M.part(0.21, 0.052, 0.052, tape, -0.255, -0.34, -0.7, g, true); M.part(0.21, 0.052, 0.052, tape, 0.255, -0.34, -0.7, g, true);   // manubrio col nastro (Mattoncini: colori esatti della tua bici e della divisa)
     M.part(0.1, 0.1, 0.24, 0x15151c, -0.3, -0.4, -0.74, g); M.part(0.1, 0.1, 0.24, 0x15151c, 0.3, -0.4, -0.74, g);   // comandi
-    M.part(0.07, 0.2, 0.07, stem, 0, -0.55, -0.55, g); M.part(0.14, 0.04, 0.3, bk.frame, 0, -0.36, -0.4, g);      // attacco e telaio
-    M.part(0.15, 0.6, 0.15, K.jersey, -0.32, -0.85, -0.5, g).rotation.x = -1.15; M.part(0.15, 0.6, 0.15, K.jersey, 0.32, -0.85, -0.5, g).rotation.x = -1.15;
+    M.part(0.07, 0.2, 0.07, stem, 0, -0.55, -0.55, g, true); M.part(0.14, 0.04, 0.3, bk.frame, 0, -0.36, -0.4, g, true);      // attacco e telaio
+    M.part(0.15, 0.6, 0.15, K.jersey, -0.32, -0.85, -0.5, g, true).rotation.x = -1.15; M.part(0.15, 0.6, 0.15, K.jersey, 0.32, -0.85, -0.5, g, true).rotation.x = -1.15;
     // ciclocomputer sul manubrio: schermo disegnato su una texture, aggiornato solo quando cambiano i valori
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 96; const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
     const body = M.part(0.2, 0.155, 0.03, 0x15151c, 0, -0.2, -0.62, g); body.rotation.x = -0.5;
@@ -672,7 +757,7 @@ void main(){
     this._ensureChunks();
     if (!this.rider || this.sig !== this._riderSig() && (this.tick % 10 === 0)) this._buildRider();
     const st = this.style, P = this.path, dist = V.dist, f = P.frame(dist, 0), lat = V.lat * 0.7 * ROAD_HALF;
-    this._updateMovers(); this._updateLights(); this._animateRider(dt, f); this._bubble(f); this._updateBirds(dt, f);
+    this._updateMovers(); this._updateLights(); this._animateRider(dt, f); this._bubble(f); this._updateBirds(dt, f); if (st.brick) this._studs();
     // camera
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw); let cam = this.persp; const shake = V.shake > 0 ? V.shake * 0.5 : 0;
     const rp = P.frame(dist, lat);

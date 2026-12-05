@@ -10,7 +10,7 @@ import { RIMS, GROUP_COLORS } from './bikes.js';
 export const BGEO = { R: 0.36, bb: [0.3, -0.2], ra: [0.36, -0.62], fa: [0.36, 0.4], hx: 0.205, crankX: 0.085 };
 const AX = [0.951, -0.309];                 // asse dello sterzo (72°), verso l'alto e indietro
 const SEAT = [0.9792, -0.2026];             // piantone (dal movimento alla sella)
-const BLACK = '#1b1b1f', CARBON = '#1d1d21', TYRE = '#141416', TAN = '#b98a55', SILVER = '#c9ccd1', HOOD = '#18181b', CHAIN = '#56585e';
+const BLACK = '#1b1b1f', CARBON = '#1d1d21', TYRE = '#141416', TAN = '#b98a55', SILVER = '#c9ccd1', HOOD = '#18181b', CHAIN = '#56585e', PIN = '#a3a8ad';
 
 const hexRGB = h => { const n = parseInt(String(h || '#000000').slice(1), 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -22,13 +22,14 @@ const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /** geometria unita con i colori sui vertici: tubi a sezione ellittica (o quadrata negli stili a blocchi), solidi di rotazione attorno all'asse x */
 export class BikeGeo {
-  constructor(smooth) { this.smooth = !!smooth; this.p = []; this.n = []; this.c = []; this.i = []; }
+  constructor(smooth, brick = false) { this.smooth = !!smooth; this.brick = !!brick; this.beam = null; this.p = []; this.n = []; this.c = []; this.i = []; }
   v(p, n, c) { this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); return this.p.length / 3 - 1; }
-  /** tubo da A a B; ra, rb = mezze misure [di lato, nel piano]; col = '#hex' o funzione(punto) → '#hex'; o.sides, o.cap */
+  /** tubo da A a B; ra, rb = mezze misure [di lato, nel piano]; col = '#hex' o funzione(punto) → '#hex'; o.sides, o.cap; o.round = tondo anche negli stili a blocchi (perni).
+   *  Mattoncini: i tubi del telaio (colore this.beam) diventano travi quadre coi fori scuri sui fianchi, uno ogni ~2,2 volte l'altezza della trave */
   tube(A, B, ra, rb, col, o = {}) {
     const t = norm(sub(B, A)), ref = Math.abs(t[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0], L = norm(sub(ref, mul(t, dot(ref, t)))), M = cross(t, L);
     const cA = hexRGB(typeof col === 'function' ? col(A) : col), cB = hexRGB(typeof col === 'function' ? col(B) : col);
-    const n = this.smooth ? (o.sides || 10) : 4, sq = n === 4;
+    const n = this.smooth || (this.brick && o.round) ? (o.sides || 10) : 4, sq = n === 4;
     const ring = (C, r) => { const out = []; for (let k = 0; k < n; k++) { const a = sq ? (k + 0.5) * Math.PI / 2 : k / n * 2 * Math.PI, ca = Math.cos(a), sa = Math.sin(a), kx = sq ? Math.sign(ca) : ca, ky = sq ? Math.sign(sa) : sa; out.push([add(C, add(mul(L, r[0] * kx), mul(M, r[1] * ky))), norm(add(mul(L, ca / r[0]), mul(M, sa / r[1])))]); } return out; };
     const RA = ring(A, ra), RB = ring(B, rb);
     if (sq) for (let k = 0; k < 4; k++) {
@@ -42,7 +43,21 @@ export class BikeGeo {
       const nA = mul(t, -1), a0 = this.v(A, nA, cA), ia = RA.map(([q]) => this.v(q, nA, cA)), b0 = this.v(B, t, cB), ib = RB.map(([q]) => this.v(q, t, cB));
       for (let k = 0; k < n; k++) { const k1 = (k + 1) % n; this.i.push(a0, ia[k1], ia[k], b0, ib[k], ib[k1]); }
     }
+    if (this.brick && sq && this.beam && col === this.beam && Math.abs(t[0]) < 0.5) this._holes(A, B, t, L, M, ra, rb, cA, cB);
     return this;
+  }
+  /** Mattoncini: fori della trave (dischi scuri appena fuori dai due fianchi ±L), al centro della trave e distanziati di 2,2 × l'altezza */
+  _holes(A, B, t, L, M, ra, rb, cA, cB) {
+    const len = Math.hypot(...sub(B, A)), h = (ra[1] + rb[1]) / 2, pitch = 2.2 * h, nh = Math.floor((len - h) / pitch), K = 10;
+    for (let i = 0; i < nh; i++) {
+      const d = (len - (nh - 1) * pitch) / 2 + i * pitch, f = d / len, rx = ra[0] + (rb[0] - ra[0]) * f, hr = 0.55 * (ra[1] + (rb[1] - ra[1]) * f);
+      const dark = [0, 1, 2].map(k => (cA[k] + (cB[k] - cA[k]) * f) * 0.3);
+      for (const sd of [-1, 1]) {
+        const C = add(add(A, mul(t, d)), mul(L, sd * (rx + 0.0008))), nn = mul(L, sd), c0 = this.v(C, nn, dark), ring = [];
+        for (let k = 0; k < K; k++) { const a = k / K * 2 * Math.PI; ring.push(this.v(add(C, add(mul(t, Math.cos(a) * hr), mul(M, Math.sin(a) * hr))), nn, dark)); }
+        for (let k = 0; k < K; k++) { const a = ring[k], b = ring[(k + 1) % K]; if (sd < 0) this.i.push(c0, a, b); else this.i.push(c0, b, a); }      // in senso antiorario visto da fuori
+      }
+    }
   }
   /** spezzata di tubi (stessa sezione) */
   line(pts, r, col, o = {}) { for (let k = 0; k < pts.length - 1; k++) this.tube(pts[k], pts[k + 1], r, r, col, { ...o, cap: o.cap ?? true }); return this; }
@@ -113,11 +128,11 @@ function crankGeo(spec, drive, smooth) {
 
 /** la bici completa: { frame, wheels: [davanti, dietro], cranks: [sinistra, destra (catena)], bottle (borraccia dell'obliquo, a parte: si toglie
  *  quando il ciclista beve), hoods/drops = dove vanno le mani [y, z], hx = mani di lato, wheelR, crankX, fa, ra } */
-export function buildBike(spec, smooth) {
-  const sh = spec.shape, g = new BikeGeo(smooth), bb = BGEO.bb, ra = BGEO.ra, fa = BGEO.fa, ex = new Set(sh.extra || []);
+export function buildBike(spec, smooth, brick = false) {
+  const sh = spec.shape, g = new BikeGeo(smooth, brick), bb = BGEO.bb, ra = BGEO.ra, fa = BGEO.fa, ex = new Set(sh.extra || []);
   const fz = (spec.fade ? hexRGB(spec.frame) : null), fd = spec.fade ? hexRGB(spec.fade) : null;
   const FR = !spec.fade ? spec.frame : q => { const t = Math.max(0, Math.min(1, (0.15 - q[2]) / 0.6)), s = t * t * (3 - 2 * t), m = fz.map((v, k) => v + (fd[k] - v) * s); return '#' + m.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-  const tw = sh.tw, dp = sh.dp, aero = sh.fam === 'aero';
+  const tw = sh.tw, dp = sh.dp, aero = sh.fam === 'aero'; if (brick) g.beam = FR;            // Mattoncini: telaio a travi forate
   // sterzo e forcella: l'asse passa 5,5 cm dietro il mozzo davanti (avancorsa), la forcella è lunga 37 cm fino alla testa
   const axZ = fa[1] - 0.055, hbY = fa[0] + 0.37 * AX[0], HB = [hbY, axZ - (hbY - fa[0]) * 0.325];
   const HT = yz(HB, sh.ht, AX), SCy = HT[0] - 0.03 - sh.slope, SC = yz(bb, (SCy - bb[0]) / SEAT[0], SEAT), SP = yz(bb, (0.88 - bb[0]) / SEAT[0], SEAT);
@@ -206,7 +221,9 @@ export function buildBike(spec, smooth) {
     for (const k of [-0.06, 0.06]) g.tube(P(0, yz(c, k - 0.01, tv)), P(0, yz(c, k + 0.01, tv)), [0.02, 0.03], [0.02, 0.03], '#0e0e10', { sides: 6, cap: false });
   }
   if (spec.bag) g.tube([0, 0.872, -0.34], [0, 0.868, -0.455], [0.04, 0.03], [0.034, 0.026], '#1d1d21');
+  if (brick) for (const [q, w] of [[bb, 0.048], [yz(HT, -0.012, AX), 0.022 * tw + 0.014], [yz(HB, 0.006, AX), 0.022 * tw + 0.014], [SC, 0.019 * tw + 0.014]])      // Mattoncini: perni grigi nei giunti
+    g.tube([-w, q[0], q[1]], [w, q[0], q[1]], [0.011, 0.011], [0.011, 0.011], PIN, { round: true, sides: 10 });
   const hoods = [BC[0] + 0.035, BC[1] + 0.095], drops = [BC[0] - 0.1, BC[1] + 0.07];
-  return { frame: g.out(), bottle, wheels: [wheelGeo(spec, false, smooth), wheelGeo(spec, true, smooth)], cranks: [crankGeo(spec, false, smooth), crankGeo(spec, true, smooth)],
+  return { frame: g.out(), bottle, wheels: [wheelGeo(spec, false, smooth || brick), wheelGeo(spec, true, smooth || brick)], cranks: [crankGeo(spec, false, smooth), crankGeo(spec, true, smooth)],
     hoods, drops, hx: hx + 0.004, wheelR: BGEO.R, crankX: BGEO.crankX, fa, ra, saddleTop: 0.938 };
 }

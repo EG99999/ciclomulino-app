@@ -182,3 +182,20 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 .medal{display:inline-block;font-family:var(--px);font-size:10px;color:#14102c;background:var(--m);padding:5px 8px} .medal.none{background:var(--line);color:var(--mute)}
 .rec{font-family:var(--px);font-size:9px;color:var(--acc);margin-left:8px} .fl-lim{color:var(--mute);font-size:17px}
 .flat.paused kbd{visibility:hidden}
+/* stile Mattoncini (v31, scelte di Elia): solo in pedalata, i riquadri diventano mattoncini di plastica lucida coi bottoncini in cima.
+   :where() tiene bassa la priorità della regola comune: i colori di ogni riquadro (regole sotto) la battono
+   Dentro resta lo schermo scuro di sempre (stessa leggibilità); la cornice, i bottoncini e l'ombra sotto hanno i colori della scatola */
+body.brick[data-screen=ride] :where(.hudl .tile,.hudl .card,.wkp,.side,.cluster,.banner,.keyhelp,.coach,.flat,.menu,.toast,.goz button,.done .box,#btnMenu){--bk:#1f5bb5;background:rgba(16,18,24,.86);border:5px solid var(--bk);border-top-color:color-mix(in srgb,var(--bk) 70%,#fff);border-bottom-color:color-mix(in srgb,var(--bk) 72%,#000);border-radius:5px;box-shadow:0 5px 0 color-mix(in srgb,var(--bk) 45%,#000),inset 0 0 0 2px rgba(0,0,0,.35)}
+body.brick[data-screen=ride] :is(.hudl .tile,.hudl .card,#btnMenu),body.brick[data-screen=ride] .done .box,body.brick[data-screen=ride] .goz button{position:relative}
+body.brick[data-screen=ride] :is(.hudl .tile,.hudl .card,.wkp,.side,.cluster,.banner,.keyhelp,.coach,.flat,.toast,.goz button,#btnMenu)::before,body.brick[data-screen=ride] .done .box::before{content:'';position:absolute;left:6px;right:6px;top:-11px;height:6px;pointer-events:none;border-radius:2px 2px 0 0;
+  background:linear-gradient(90deg,transparent 0 3px,rgba(0,0,0,.22) 10px 13px,transparent 13px) 0 0/16px 6px repeat-x,linear-gradient(90deg,transparent 0 3px,color-mix(in srgb,var(--bk) 82%,#fff) 3px 13px,transparent 13px) 0 0/16px 6px repeat-x}
+body.brick[data-screen=ride] .wkp{--bk:#d01e1e} body.brick[data-screen=ride] .side{--bk:#2ea84a} body.brick[data-screen=ride] .cluster{--bk:#f9cf26}
+body.brick[data-screen=ride] .banner{--bk:#f28a1c} body.brick[data-screen=ride] .banner.red{--bk:#d01e1e} body.brick[data-screen=ride] .keyhelp{--bk:#a3a8ad}
+body.brick[data-screen=ride] .coach{--bk:#5c9fe0} body.brick[data-screen=ride] .coach.good{--bk:#2ea84a} body.brick[data-screen=ride] .coach.warn{--bk:#f28a1c}
+body.brick[data-screen=ride] .flat{--bk:#f9cf26} body.brick[data-screen=ride] .flat.ok{border-color:var(--ok)} body.brick[data-screen=ride] .flat.err{border-color:var(--bad)}
+body.brick[data-screen=ride] .toast{--bk:#f9cf26} body.brick[data-screen=ride] #btnMenu{--bk:#8b4fb0} body.brick[data-screen=ride] #gameover .box{--bk:#d01e1e} body.brick[data-screen=ride] #done .box{--bk:#2ea84a} body.brick[data-screen=ride] #recover .box{--bk:#f9cf26}
+body.brick[data-screen=ride] .goz button{--bk:#2ea84a;background:#2ea84a;color:#fff} body.brick[data-screen=ride] .goz button.stop{--bk:#d01e1e;background:#d01e1e}
+body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button{background:#3a3d42;border:3px solid #63676c;border-top-color:#8a8f95;border-bottom-color:#26282c;border-radius:4px;box-shadow:0 3px 0 #16171a}
+body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button.go{background:#1d6b39;border-color:#2ea84a;border-top-color:#6fce86} body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button.stop{background:#7e1d1d;border-color:#d01e1e;border-top-color:#e86a6a}
+body.brick[data-screen=ride] .done .g div{border-color:#63676c;border-radius:3px;background:rgba(255,255,255,.04)}
+body.brick[data-screen=ride] .flat kbd{background:#f9cf26;color:#26282c;border-color:#f9cf26;border-top-color:#fde68a;border-bottom-color:#b8951a;border-radius:4px;box-shadow:0 4px 0 #7a6210}

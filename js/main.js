@@ -565,7 +565,7 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyP') { if (A.session && !(A.game && A.game.over)) A.session.togglePause(); return; }
     if (e.code === 'Escape') { startKeys(); return; }
   }
-  { const sty = { Digit1: 'voxel', Digit2: 'ps1', Digit3: 'iso', Digit4: 'hd2d', Digit5: 'real', Digit6: 'ps2' }[e.code]; if (sty && A.screen === 'ride') { S.style = sty; saveS(); applySettings(); toast('Stile: ' + sty); return; } }
+  { const sty = { Digit1: 'voxel', Digit2: 'ps1', Digit3: 'iso', Digit4: 'hd2d', Digit5: 'real', Digit6: 'ps2', Digit7: 'brick' }[e.code]; if (sty && A.screen === 'ride') { S.style = sty; saveS(); applySettings(); toast('Stile: ' + (w3 && w3.ok && w3.style ? w3.style.name : sty)); return; } }
   if (e.code === 'KeyC') ccNext();
   if (e.code === 'KeyM') $('btnMenu').click(); if (e.code === 'KeyF') $('btnFull').click(); if (e.code === 'KeyV') $('btnCam').click(); if (e.code === 'KeyN') toggleSound();
   if (A.mode !== 'keys') {
@@ -888,7 +888,7 @@ function dbgPanel() {
     L.push(`ERG ${s.targetW} W = base ${Math.round(s.base)} × ${s.erg.L.toFixed(2)}${s.erg.reduced ? ' RIDOTTO' : ''} · cadenza bassa ${s.erg.lowT.toFixed(1)} s / alta ${s.erg.highT.toFixed(1)} s`,
       `SEDUTA ${fmt(s.t)} · step ${s.idx + 1}/${s.steps.length} · ${s.paused ? 'PAUSA (' + s.pauseReason + ')' : s.done ? 'FINITA' : s.started ? 'in corso' : 'pronta'}`);
   }
-  L.push(`APP ${A.fps} fps · disegno ${A.drawMs.toFixed(1)} ms · ${S.style} q${S.quality}${w3 && w3.ok ? '' : ' · 2D'}`, `GPU ${w3 && w3.gpu || '?'}${w3 && w3.ok && S.style === 'real' && w3.rtInfo ? ' · ' + w3.rtInfo + (w3.shadows ? ' · ombre' : '') : ''}`, 'B = segna un punto · I = chiudi');
+  L.push(`APP ${A.fps} fps · disegno ${A.drawMs.toFixed(1)} ms · ${S.style} q${S.quality}${w3 && w3.ok ? '' : ' · 2D'}`, `GPU ${w3 && w3.gpu || '?'}${w3 && w3.ok && w3.style && w3.style.hi && w3.rtInfo ? ' · ' + w3.rtInfo + (w3.shadows ? ' · ombre' : '') : ''}`, 'B = segna un punto · I = chiudi');
   $('dbg').textContent = L.join('\n');
 }
 /** una riga di stato al secondo: tutto ciò che entra (watt, cadenza, FC, velocità), cosa decide l'ERG e cosa esce (watt richiesti, comandi) */
@@ -1033,8 +1033,9 @@ function deleteWorkout(id) {
 let w3 = null, styleApplied = '', qualityApplied = 0;
 /** stile grafico: 3D (WebGL) oppure Pixel 2D; se il 3D non è disponibile ripiega sul 2D */
 function applyStyle() {
-  if (!w3) return; const want = ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2'].includes(S.style) ? S.style : 'voxel', use3d = w3.ok;
+  if (!w3) return; const want = ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2', 'brick'].includes(S.style) ? S.style : 'voxel', use3d = w3.ok;
   if (!w3.ok && !A.no3dNote) { A.no3dNote = true; toast('Il 3D non è disponibile in questo browser: uso il Pixel 2D'); }
+  document.body.classList.toggle('brick', use3d && want === 'brick');      // Mattoncini: riquadri a mattoncini in pedalata (css/game.css)
   if (use3d) { if (styleApplied !== want) { w3.setStyle(want); styleApplied = want; } if (qualityApplied !== S.quality) { w3.setQuality(S.quality); qualityApplied = S.quality; } w3.setOn(true); $('scene').hidden = true; }
   else { w3.setOn(false); $('scene').hidden = false; styleApplied = ''; }
 }

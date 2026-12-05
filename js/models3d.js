@@ -11,7 +11,7 @@ export class Merger {
   quad(a, b, c2, d, nrm, col) { const o = this.p.length / 3; for (const v of [a, b, c2, d]) { this.p.push(v[0], v[1], v[2]); this.n.push(nrm[0], nrm[1], nrm[2]); this.c.push(col.r, col.g, col.b); } this.i.push(o, o + 1, o + 2, o, o + 2, o + 3); }
   tri(a, b, c2, col) { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c2[0] - a[0], c2[1] - a[1], c2[2] - a[2]]; let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...n) || 1; n = n.map(x => x / l); const o = this.p.length / 3; for (const q of [a, b, c2]) { this.p.push(q[0], q[1], q[2]); this.n.push(n[0], n[1], n[2]); this.c.push(col.r, col.g, col.b); } this.i.push(o, o + 1, o + 2); }
   box(w, h, d, color, x, y, z, ry = 0) {
-    const col = new THREE.Color(color), cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2;
+    const col = new THREE.Color(BRICK ? brickHex(color) : color), cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2;
     const T = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs], N = (nx, nz) => [nx * cs + nz * sn, 0, -nx * sn + nz * cs];
     const sh = k => new THREE.Color(col.r * k, col.g * k, col.b * k);
     this.quad(T(hw, 0, -hd), T(hw, h, -hd), T(hw, h, hd), T(hw, 0, hd), N(1, 0), sh(0.9));
@@ -19,8 +19,33 @@ export class Merger {
     this.quad(T(-hw, h, -hd), T(-hw, h, hd), T(hw, h, hd), T(hw, h, -hd), [0, 1, 0], sh(1.08));
     this.quad(T(hw, 0, hd), T(hw, h, hd), T(-hw, h, hd), T(-hw, 0, hd), N(0, 1), sh(0.95));
     this.quad(T(-hw, 0, -hd), T(-hw, h, -hd), T(hw, h, -hd), T(hw, 0, -hd), N(0, -1), sh(0.85));
+    if (BRICK && this.studs) {        // Mattoncini: bottoncini in cima (li disegna world3d, solo vicino al ciclista); quelli che il blocco copre spariscono
+      this._cover(x, y, z, hw, h, hd, cs, sn);
+      if (w >= 0.45 && d >= 0.45) {
+        const nx = Math.max(1, Math.round(w / STUD_P)), nz = Math.max(1, Math.round(d / STUD_P)), s = Math.min(w / nx, d / nz), c = sh(1.08);
+        for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) { const q = T((i + 0.5) * w / nx - hw, h, (k + 0.5) * d / nz - hd); this._stud(q[0], q[1], q[2], c, s); }
+      }
+    }
+  }
+  /** Mattoncini: un bottoncino [x, y, z, r, g, b, passo] in this.studs, indicizzato per riquadri di 2 m (per _cover) */
+  _stud(x, y, z, c, s) {
+    const i = this.studs.length, key = Math.floor(x / 2) + ',' + Math.floor(z / 2), H = this._sh || (this._sh = new Map()); let a = H.get(key); if (!a) H.set(key, a = []);
+    a.push(i); this.studs.push(x, y, z, c.r, c.g, c.b, s);
+  }
+  /** Mattoncini: i bottoncini dentro il blocco (centro della base x, y, z; mezze misure hw, hd; altezza h; girato di cs, sn) non si vedono: passo 0 = da saltare */
+  _cover(x, y, z, hw, h, hd, cs, sn) {
+    const H = this._sh; if (!H || !H.size) return;
+    const ex = Math.abs(hw * cs) + Math.abs(hd * sn), ez = Math.abs(hw * sn) + Math.abs(hd * cs), S = this.studs;
+    for (let gx = Math.floor((x - ex) / 2); gx <= Math.floor((x + ex) / 2); gx++) for (let gz = Math.floor((z - ez) / 2); gz <= Math.floor((z + ez) / 2); gz++) {
+      const a = H.get(gx + ',' + gz); if (!a) continue;
+      for (const i of a) {
+        if (!S[i + 6]) continue; const sy = S[i + 1]; if (sy < y - 0.03 || sy > y + h - 0.01) continue;
+        const dx = S[i] - x, dz = S[i + 2] - z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; if (Math.abs(lx) < hw - 0.01 && Math.abs(lz) < hd - 0.01) S[i + 6] = 0;
+      }
+    }
   }
   pyramid(w, h, d, color, x, y, z, ry = 0) {
+    if (BRICK) { const n = h > 20 ? 6 : 4; for (let k = 0; k < n; k++) this.box(w * (n - k) / n, h / n, d * (n - k) / n, color, x, y + k * h / n, z, ry); return; }      // Mattoncini: a gradoni
     const col = new THREE.Color(color), cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2;
     const T = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs];
     const a = T(-hw, 0, -hd), b = T(hw, 0, -hd), c2 = T(hw, 0, hd), e = T(-hw, 0, hd), t = T(0, h, 0), sh = k => new THREE.Color(col.r * k, col.g * k, col.b * k);
@@ -28,7 +53,7 @@ export class Merger {
   }
   /** forma morbida (stile Realistico) da un modello di TPL: scalata (sx, sy, sz), ruotata di ry come box; o.jit = bozzi casuali (chiome), o.seed, o.ao = più scura in basso */
   geo(name, sx, sy, sz, color, x, y, z, ry = 0, o = {}) {
-    const t = tpl(name), col = new THREE.Color(color), cs = Math.cos(ry), sn = Math.sin(ry), jit = o.jit || 0, seed = o.seed || 0, ao = o.ao || 0, base = this.p.length / 3;
+    const t = tpl(name), col = new THREE.Color(BRICK ? brickHex(color) : color), cs = Math.cos(ry), sn = Math.sin(ry), jit = o.jit || 0, seed = o.seed || 0, ao = o.ao || 0, base = this.p.length / 3;
     for (let i = 0; i < t.p.length; i += 3) {
       const v = t.v[i / 3], f = jit ? 1 + (hsh(seed * 131 + v) - 0.5) * 2 * jit : 1, lx = t.p[i] * sx * f, ly = t.p[i + 1] * sy * f, lz = t.p[i + 2] * sz * f;
       let nx = t.n[i] / sx, ny = t.n[i + 1] / sy, nz = t.n[i + 2] / sz; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
@@ -39,6 +64,7 @@ export class Merger {
   }
   /** tetto a due falde (coppi): pianta w (di lato) × d (lungo il colmo, asse z locale), colmo alto h; i due timpani del colore del muro */
   roof(w, h, d, color, wall, x, y, z, ry = 0) {
+    if (BRICK) { const n = 4; for (let k = 0; k < n; k++) this.box(w * (n - k) / n, h / n, d, color, x, y + k * h / n, z, ry); return; }      // Mattoncini: tetto a gradini
     const cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2, T = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs];
     const a = T(-hw, 0, -hd), b = T(hw, 0, -hd), c2 = T(hw, 0, hd), e = T(-hw, 0, hd), r0 = T(0, h, -hd), r1 = T(0, h, hd), R = new THREE.Color(color), W = new THREE.Color(wall);
     this.tri(a, e, r1, R); this.tri(a, r1, r0, R); this.tri(b, r0, r1, R); this.tri(b, r1, c2, R);
@@ -266,6 +292,22 @@ const matCache = {};
 let SMOOTH = false;
 export function setSmooth(on) { on = !!on; if (on === SMOOTH) return; SMOOTH = on; for (const k in matCache) delete matCache[k]; }
 export const isSmooth = () => SMOOTH;
+/* ---------- stile Mattoncini (v31, scelte di Elia): colori vivaci da scatola di costruzioni, plastica lucida, bottoncini sulle cime dei blocchi ---------- */
+let BRICK = false;
+export function setBrick(on) { on = !!on; if (on === BRICK) return; BRICK = on; for (const k in matCache) delete matCache[k]; }
+export const isBrick = () => BRICK;
+/** passo dei bottoncini sui blocchi dello scenario (m): uno ogni ~0,5 m come sul terreno (world3d STUD), almeno uno per blocco */
+export const STUD_P = 0.5;
+/** tavolozza: bianco, grigio chiaro, grigio scuro, nero, rosso, rosso scuro, arancio, giallo, sabbia, sabbia scura, marrone, verde, verde scuro, lime, azzurro, blu, blu scuro, celeste, rosa, viola */
+export const BRICK_PAL = [0xf4f4f2, 0xa3a8ad, 0x63676c, 0x26282c, 0xd01e1e, 0x7e1d1d, 0xf28a1c, 0xf9cf26, 0xe2cc93, 0xa08454, 0x7b3e1f, 0x2ea84a, 0x1d6b39, 0xa8cf3a, 0x5c9fe0, 0x1f5bb5, 0x1b3062, 0x48bfe8, 0xf29fc5, 0x8b4fb0];
+const palCache = new Map();
+/** il colore della tavolozza più vicino (distanza «redmean», vicina a come la vede l'occhio) */
+export function brickHex(c) {
+  const h = c && c.isColor ? c.getHex() : typeof c === 'string' ? parseInt(c.replace('#', ''), 16) || 0 : (c >>> 0); let r = palCache.get(h); if (r != null) return r;
+  const R = h >> 16 & 255, Gc = h >> 8 & 255, B = h & 255; let bd = Infinity; r = BRICK_PAL[0];
+  for (const p of BRICK_PAL) { const pr = p >> 16 & 255, pg = p >> 8 & 255, pb = p & 255, rm = (R + pr) / 2, dr = R - pr, dg = Gc - pg, db = B - pb, d = (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db; if (d < bd) { bd = d; r = p; } }
+  palCache.set(h, r); return r;
+}
 const rbCache = new Map();
 /** scatola con gli spigoli tondi (raggio 0,42 × il lato più corto): la scatola di Three.js con i vertici spinti sulla superficie arrotondata; stessi gruppi di facce (la maglia dietro resta) */
 function roundBox(w, h, d) {
@@ -279,8 +321,49 @@ function roundBox(w, h, d) {
   }
   g.translate(0, h / 2, 0); g.userData.keep = true; rbCache.set(key, g); return g;      // keep: condivisa, l'anteprima della bici non la butta
 }
-export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; if (matCache[k]) return matCache[k]; const m = matCache[k] = SMOOTH ? new THREE.MeshPhongMaterial({ color: c, shininess: 24, specular: 0x202020 }) : new THREE.MeshLambertMaterial({ color: c }); m.userData.keep = true; return m; };
-export function part(w, h, d, color, x, y, z, parent) { let g; if (SMOOTH) g = roundBox(w, h, d); else { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); } const m = new THREE.Mesh(g, typeof color === 'object' && color.isMaterial ? color : pmat(color)); m.position.set(x, y, z); if (parent) parent.add(m); return m; }
+const bgCache = new Map();
+const hexNum = c => c && c.isColor ? c.getHex() : typeof c === 'string' ? parseInt(c.replace('#', ''), 16) || 0 : (c >>> 0);
+/** Mattoncini: pezzo w×h×d (base in y = 0) fatto di mattoncini impilati: corsi alti ~0,24 m con la fuga scura in mezzo,
+ *  bottoncini in cima ogni STUD_P (uno solo se il lato è fra 0,2 m e STUD_P, nessuno sotto). Colori nei vertici: un materiale per tutti */
+export function brickGeo(w, h, d, hex) {
+  const key = w + ',' + h + ',' + d + ',' + hex; let g = bgCache.get(key); if (g) return g;
+  const P = [], N = [], C = [], I = [], col = new THREE.Color(hex), dark = col.clone().multiplyScalar(0.45), hw = w / 2, hd = d / 2;
+  const quad = (a, b, c, e, n, k) => { const s = P.length / 3; for (const v of [a, b, c, e]) { P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); C.push(k.r, k.g, k.b); } I.push(s, s + 1, s + 2, s, s + 2, s + 3); };
+  const box = (ex, ez, y0, y1, k, caps) => {
+    quad([ex, y0, -ez], [ex, y1, -ez], [ex, y1, ez], [ex, y0, ez], [1, 0, 0], k); quad([-ex, y0, ez], [-ex, y1, ez], [-ex, y1, -ez], [-ex, y0, -ez], [-1, 0, 0], k);
+    quad([ex, y0, ez], [ex, y1, ez], [-ex, y1, ez], [-ex, y0, ez], [0, 0, 1], k); quad([-ex, y0, -ez], [-ex, y1, -ez], [ex, y1, -ez], [ex, y0, -ez], [0, 0, -1], k);
+    if (caps) { quad([-ex, y1, -ez], [-ex, y1, ez], [ex, y1, ez], [ex, y1, -ez], [0, 1, 0], k); quad([-ex, y0, ez], [-ex, y0, -ez], [ex, y0, -ez], [ex, y0, ez], [0, -1, 0], k); }
+  };
+  const n = h >= 0.3 && Math.min(w, d) > 0.05 ? Math.max(2, Math.round(h / 0.24)) : 1, gap = 0.014, ins = Math.min(0.008, Math.min(w, d) * 0.08);
+  for (let i = 0; i < n; i++) {
+    const y0 = i * h / n + (i ? gap / 2 : 0), y1 = (i + 1) * h / n - (i < n - 1 ? gap / 2 : 0); box(hw, hd, y0, y1, col, true);
+    if (i < n - 1) box(hw - ins, hd - ins, y1, y1 + gap, dark, false);                                  // fuga fra due mattoncini
+  }
+  if (w >= 0.2 && d >= 0.2) {
+    const nx = Math.max(1, Math.round(w / STUD_P)), nz = Math.max(1, Math.round(d / STUD_P)), s = Math.min(w / nx, d / nz), r = 0.3 * s, sh = 0.21 * s, K = 8;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const cx = (i + 0.5) * w / nx - hw, cz = (j + 0.5) * d / nz - hd;
+      for (let k = 0; k < K; k++) {
+        const a0 = k / K * Math.PI * 2, a1 = (k + 1) / K * Math.PI * 2, am = (a0 + a1) / 2, x0 = cx + Math.sin(a0) * r, z0 = cz + Math.cos(a0) * r, x1 = cx + Math.sin(a1) * r, z1 = cz + Math.cos(a1) * r;
+        quad([x0, h, z0], [x1, h, z1], [x1, h + sh, z1], [x0, h + sh, z0], [Math.sin(am), 0, Math.cos(am)], col);
+      }
+      const c0 = P.length / 3; P.push(cx, h + sh, cz); N.push(0, 1, 0); C.push(col.r, col.g, col.b);
+      for (let k = 0; k < K; k++) { const a = k / K * Math.PI * 2; P.push(cx + Math.sin(a) * r, h + sh, cz + Math.cos(a) * r); N.push(0, 1, 0); C.push(col.r, col.g, col.b); }
+      for (let k = 0; k < K; k++) I.push(c0, c0 + 1 + k, c0 + 1 + (k + 1) % K);
+    }
+  }
+  g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
+  g.userData.keep = true; bgCache.set(key, g); return g;
+}
+export const pmat = c => { const k = c && c.isColor ? 'c' + c.getHex() : c; if (matCache[k]) return matCache[k]; const m = matCache[k] = BRICK ? new THREE.MeshPhongMaterial({ color: c, shininess: 70, specular: 0x3a3a3a }) : SMOOTH ? new THREE.MeshPhongMaterial({ color: c, shininess: 24, specular: 0x202020 }) : new THREE.MeshLambertMaterial({ color: c }); m.userData.keep = true; return m; };      // Mattoncini: plastica lucida
+export function part(w, h, d, color, x, y, z, parent, exact = false) {
+  const isMat = typeof color === 'object' && color.isMaterial; let m;
+  if (BRICK && !isMat) m = new THREE.Mesh(brickGeo(w, h, d, exact ? hexNum(color) : brickHex(color)), vmat());      // Mattoncini: colore della scatola (la divisa resta esatta)
+  else { let g; if (SMOOTH) g = roundBox(w, h, d); else { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); } m = new THREE.Mesh(g, isMat ? color : pmat(color)); }
+  m.position.set(x, y, z); if (parent) parent.add(m); return m;
+}
+/** pezzo del ciclista: in Mattoncini coi colori esatti della divisa */
+const kp = (w, h, d, c, x, y, z, p) => part(w, h, d, c, x, y, z, p, true);
 /** ombra finta (disco scuro sotto i piedi): con le ombre vere del Realistico si nasconde (userData.blob) */
 export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.userData.blob = true; parent.add(m); return m; }
 /* ---------- mezzi a motore (patch «mondo», 5 dic 2026, scelta di Elia: mix italiano, nessun marchio né scritta) ----------
@@ -290,7 +373,7 @@ export function blob(r, parent) { const m = new THREE.Mesh(new THREE.CircleGeome
 const GLASS = 0x27313b, TRIM = 0x2b2c30, TYRE = 0x141416, RIM = 0xb9bcc2, HEAD = 0xfff4d6, TAIL = 0xd42a22, PLATE = 0xf2f2ee, BOXC = 0xdedfdc;
 /** ruota (cilindro con cerchio chiaro; nei modelli a blocchi una scatola) di raggio r e larghezza w, centrata in x, z */
 function wheel(r, w, x, z, g) {
-  if (!SMOOTH) { part(w, 2 * r, 2 * r, TYRE, x, 0, z, g); return; }
+  if (!SMOOTH && !BRICK) { part(w, 2 * r, 2 * r, TYRE, x, 0, z, g); return; }      // Mattoncini: ruote tonde col mozzo grigio, come nel Realistico
   const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 20), pmat(TYRE)); t.rotation.z = Math.PI / 2; t.position.set(x, r, z); g.add(t);
   const h = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.012, 14), pmat(RIM)); h.rotation.z = Math.PI / 2; h.position.set(x, r, z); g.add(h);
 }
@@ -386,12 +469,12 @@ export function pedMesh(shirt, dog) {
 export function tractorMesh() { const g = new THREE.Group(); part(1.6, 1.0, 3.2, 0xc8301e, 0, 0.7, 0, g); part(1.4, 1.2, 1.4, 0x8ab4c8, 0, 1.7, -0.5, g); for (const sx of [-0.8, 0.8]) { part(0.3, 1.4, 1.4, 0x1a1a22, sx, 0, -0.9, g); part(0.3, 0.9, 0.9, 0x1a1a22, sx, 0, 1.1, g); } blob(2.2, g); return g; }
 /** bici da corsa vista da dietro (colori della bici) con ciclista; ritorna gruppo con userData per animare */
 /* ---------- ciclista e bici (v29: bici vera da bike3d.js, braccia con il gomito che arrivano alle leve) ---------- */
-const vmat = () => { if (matCache.__v) return matCache.__v; const m = matCache.__v = SMOOTH ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 36, specular: 0x2a2a2a }) : new THREE.MeshLambertMaterial({ vertexColors: true }); m.userData.keep = true; return m; };
+const vmat = () => { if (matCache.__v) return matCache.__v; const m = matCache.__v = BRICK ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x3a3a3a }) : SMOOTH ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 36, specular: 0x2a2a2a }) : new THREE.MeshLambertMaterial({ vertexColors: true }); m.userData.keep = true; return m; };
 const bikeCache = new Map();
 /** geometrie della bici (condivise fra i ciclisti con la stessa bici e lo stesso stile: i mezzi tolti dalla strada non le buttano via) */
 function bikeGeos(spec) {
-  const key = (SMOOTH ? 'S' : 'B') + JSON.stringify(spec); let r = bikeCache.get(key); if (r) { bikeCache.delete(key); bikeCache.set(key, r); return r; }      // in fondo: usata da poco
-  const b = buildBike(spec, SMOOTH), G = d => { if (!d) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.c, 3)); g.setIndex(d.i); g.userData.keep = true; return g; };
+  const key = (BRICK ? 'K' : SMOOTH ? 'S' : 'B') + JSON.stringify(spec); let r = bikeCache.get(key); if (r) { bikeCache.delete(key); bikeCache.set(key, r); return r; }      // in fondo: usata da poco
+  const b = buildBike(spec, SMOOTH, BRICK), G = d => { if (!d) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.c, 3)); g.setIndex(d.i); g.userData.keep = true; return g; };
   r = { b, frame: G(b.frame), bottle: G(b.bottle), wheels: b.wheels.map(G), cranks: b.cranks.map(G) };
   bikeCache.set(key, r);
   for (const [k, o] of bikeCache) { if (bikeCache.size <= 60) break; bikeCache.delete(k); for (const g of [o.frame, o.bottle, ...o.wheels, ...o.cranks]) if (g) g.dispose(); }   // colori provati col selettore: via dalla scheda video le meno usate (se servono ancora, three.js le ricarica)
@@ -448,24 +531,29 @@ export function bikerMesh(o) {
   const torso = new THREE.Group(); lean.add(torso);
   const faces = [pmat(shirt), pmat(shirt), pmat(shirt), pmat(shirt), pmat(shirt), backTex ? new THREE.MeshLambertMaterial({ map: backTex }) : pmat(shirt)];
   const tg = new THREE.BoxGeometry(0.5, 0.7, 0.3); tg.translate(0, 0.35, 0); const tm = new THREE.Mesh(tg, faces); torso.add(tm);                // faccia 5 = dietro (-z)
-  part(0.52, 0.2, 0.32, shorts, 0, -0.08, 0, torso);
+  if (BRICK) {          // Mattoncini: il busto (con la divisa dietro) diventa tre mattoncini impilati, con un bottoncino su ogni spalla
+    const h = hexNum(shirt), dk = ((h >> 16 & 255) * 0.45 << 16) + ((h >> 8 & 255) * 0.45 << 8) + ((h & 255) * 0.45 | 0);
+    for (const y of [0.7 / 3, 1.4 / 3]) kp(0.506, 0.014, 0.306, dk, 0, y - 0.007, 0, torso);
+    for (const sx of [-0.15, 0.15]) kp(0.2, 0.02, 0.2, shirt, sx, 0.68, 0, torso);
+  }
+  kp(0.52, 0.2, 0.32, shorts, 0, -0.08, 0, torso);
   const head = new THREE.Group(); head.position.set(0, 0.72, 0.05); torso.add(head);
-  part(0.22, 0.24, 0.22, skin, 0, 0, 0, head); part(0.3, 0.14, 0.3, helmet, 0, 0.2, 0, head); part(0.31, 0.05, 0.31, jersey2, 0, 0.17, 0, head);
+  kp(0.22, 0.24, 0.22, skin, 0, 0, 0, head); kp(0.3, 0.14, 0.3, helmet, 0, 0.2, 0, head); kp(0.31, 0.05, 0.31, jersey2, 0, 0.17, 0, head);
   const mkArm = sx => {
-    const a = new THREE.Group(); a.position.set(sx, ARM.sh[0], ARM.sh[1]); torso.add(a); part(0.13, ARM.L1 + 0.03, 0.13, shirt, 0, -ARM.L1, 0, a);
-    const f = new THREE.Group(); f.position.set(0, -ARM.L1, 0); a.add(f); part(0.12, ARM.L2, 0.12, shirt, 0, -ARM.L2 + 0.04, 0, f); part(0.14, 0.11, 0.14, 0x1a1a1a, 0, -ARM.L2 - 0.055, 0, f);
+    const a = new THREE.Group(); a.position.set(sx, ARM.sh[0], ARM.sh[1]); torso.add(a); kp(0.13, ARM.L1 + 0.03, 0.13, shirt, 0, -ARM.L1, 0, a);
+    const f = new THREE.Group(); f.position.set(0, -ARM.L1, 0); a.add(f); kp(0.12, ARM.L2, 0.12, shirt, 0, -ARM.L2 + 0.04, 0, f); kp(0.14, 0.11, 0.14, 0x1a1a1a, 0, -ARM.L2 - 0.055, 0, f);
     a.userData.fore = f; a.rotation.x = -0.95; return a;
   };
   const armL = mkArm(-0.3), armR = mkArm(0.3);
   // gambe vere (patch «movimento», dic 2026): coscia e stinco che seguono i pedali sul cerchio della pedivella
   const leg2 = [], cranks = [];
   for (const sx of [-0.14, 0.14]) {
-    const th = new THREE.Group(); part(0.17, LEG.th, 0.17, shorts, 0, -LEG.th, 0, th); lean.add(th);
-    const sh = new THREE.Group(); part(0.12, LEG.sh, 0.12, skin, 0, -LEG.sh, 0, sh); part(0.13, 0.1, 0.13, 0xf4f1ff, 0, -LEG.sh + 0.02, 0, sh); part(0.12, 0.07, 0.26, 0x1a1a1a, 0, -LEG.sh - 0.06, 0.05, sh); lean.add(sh);
+    const th = new THREE.Group(); kp(0.17, LEG.th, 0.17, shorts, 0, -LEG.th, 0, th); lean.add(th);
+    const sh = new THREE.Group(); kp(0.12, LEG.sh, 0.12, skin, 0, -LEG.sh, 0, sh); kp(0.13, 0.1, 0.13, 0xf4f1ff, 0, -LEG.sh + 0.02, 0, sh); kp(0.12, 0.07, 0.26, 0x1a1a1a, 0, -LEG.sh - 0.06, 0.05, sh); lean.add(sh);
     const c = new THREE.Group(); c.position.set(Math.sign(sx) * bk.crankX, LEG.bb[0], LEG.bb[1]); c.add(new THREE.Mesh(B.cranks[sx < 0 ? 1 : 0], vmat())); lean.add(c);   // lato catena: -x
     leg2.push({ th, sh, sx }); cranks.push(c);
   }
-  const bottle = part(0.075, 0.2, 0.075, spec.bottleColor || 0x4bc4ff, 0, DRINK.mouth[0], DRINK.mouth[1], head); bottle.rotation.x = DRINK.ang; bottle.visible = false;   // borraccia del gesto «bere»: beccuccio alla bocca
+  const bottle = kp(0.075, 0.2, 0.075, spec.bottleColor || 0x4bc4ff, 0, DRINK.mouth[0], DRINK.mouth[1], head); bottle.rotation.x = DRINK.ang; bottle.visible = false;   // borraccia del gesto «bere»: beccuccio alla bocca
   g.userData = { legs, leg2, cranks, torso, head, armL, armR, lean, bottle, dtBottle, wheels, wheelR: R * scale, hoods: bk.hoods, drops: bk.drops, hx: bk.hx };
   g.scale.setScalar(scale); blob(1.0, g); pedal(g.userData, 0); pose(g.userData, 'sit'); return g;
 }
