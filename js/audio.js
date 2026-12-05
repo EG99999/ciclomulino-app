@@ -124,12 +124,12 @@ export const chirp = (pan = 0) => play('uccello-' + (1 + Math.floor(Math.random(
 export function hiss(d = 1.4) {
   if (!AUDIO.on || AUDIO.fast || !ensure()) return;
   const t0 = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-  const fl = ctx.createBiquadFilter(); fl.type = 'highpass'; fl.frequency.setValueAtTime(5200, t0); fl.frequency.exponentialRampToValueAtTime(2400, t0 + d);
-  const a = ctx.createGain(); a.gain.setValueAtTime(0.0001, t0); a.gain.exponentialRampToValueAtTime(0.18, t0 + 0.03); a.gain.setValueAtTime(0.18, t0 + d * 0.3); a.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+  const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 0.8; fl.frequency.setValueAtTime(6000, t0); fl.frequency.exponentialRampToValueAtTime(3200, t0 + d);   // «pssss» fra 3 e 6 kHz (si sente anche dalle casse del portatile)
+  const a = ctx.createGain(); a.gain.setValueAtTime(0.0001, t0); a.gain.exponentialRampToValueAtTime(0.4, t0 + 0.03); a.gain.setValueAtTime(0.4, t0 + d * 0.3); a.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
   s.connect(fl); fl.connect(a); a.connect(master); s.start(t0, Math.random()); s.stop(t0 + d + 0.02);
 }
-export const click = () => { tone({ f: 1900, d: 0.04, type: 'square', g: 0.04 }); noise({ d: 0.03, f: 3000, g: 0.06, type: 'highpass' }); };
-export const buzz = () => { tone({ f: 110, d: 0.3, type: 'sawtooth', g: 0.07 }); tone({ f: 116, d: 0.3, type: 'sawtooth', g: 0.05 }); };
+export const click = () => { tone({ f: 1900, d: 0.05, type: 'square', g: 0.13 }); noise({ d: 0.03, f: 3000, g: 0.2, type: 'highpass' }); };      // forte come i beep della seduta (misurato)
+export const buzz = () => { tone({ f: 110, d: 0.32, type: 'sawtooth', g: 0.13 }); tone({ f: 116, d: 0.32, type: 'sawtooth', g: 0.09 }); };
 export const cheer = () => play('applauso', { g: 0.45, dur: 6.5, fade: 0.6 }) || noise({ d: 1.2, f: 1800, g: 0.07, type: 'bandpass' });
 /** un'auto ti supera: parte poco prima del suo punto più rumoroso e si allontana */
 export function passBy(pan = 0) {

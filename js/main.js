@@ -382,11 +382,11 @@ function flatStart(cause) {
   flatUI = flatUI || flatUi($('flat')); if (flatUI) flatUI.stop(type, wheel);
   D.log('game.flat', { cause, type, wheel, dist: D.round(V.dist, 1) });
 }
-/** a ogni immagine: real = secondi veri (il cronometro del cambio), vs = secondi di gioco (le forature a caso) */
-function flatTick(real, vs) {
+/** a ogni immagine: vs = secondi di gioco (le forature a caso); il cronometro del cambio usa l'orologio vero */
+function flatTick(vs) {
   const s = A.session, g = A.game, f = A.flat, V = G.V; if (!s || !g || g.over) return;
   if (flatUI) flatUI.paused(!!f && f.phase === 'fix' && !s.active);      // in pausa i tasti del cambio non si vedono: la pausa non aiuta a fare il record
-  if (!s.active) return;
+  if (!s.active) { if (f) f.last = 0; return; }
   if (A.flatGuard) {                                                    // gomma cambiata: al sicuro finché non riparti davvero, poi 2 s di protezione (lampeggia)
     if (s.speed > 0.5) V.footDown = false;
     if (s.speed > 2) { A.flatGuard = false; V.safe = false; V.inv = 2; }
@@ -396,7 +396,9 @@ function flatTick(real, vs) {
   if (f.phase === 'stop') {
     if (s.speed >= 0.3) return;
     f.phase = 'fix'; f.c = newChange(f.type, f.wheel); G.V.footDown = true; if (flatUI) { flatUI.step(f.c); flatUI.tick(f.c); }
-  } else if (f.phase === 'fix') { f.c.t += real; if (flatUI) flatUI.tick(f.c); }
+  } else if (f.phase === 'fix') {                                      // cronometro sull'orologio vero: giusto anche a pochi fotogrammi al secondo (al massimo 1 s per salto, es. scheda nascosta)
+    const now = performance.now(); f.c.t += Math.min(1, (now - (f.last || now)) / 1000); f.last = now; if (flatUI) flatUI.tick(f.c);
+  }
 }
 /** tasti durante la foratura: frecce e SPAZIO per i passi; WASD non fanno niente. true = tasto usato qui */
 function flatKey(e) {
@@ -817,7 +819,7 @@ function frameBody(now) {
     const leanT = clamp((curveAt(V.dist + 12) - curveAt(V.dist)) / 6, -1, 1) * clamp(s.speed / 6, 0, 1) + (V.latT - V.lat) * clamp(s.speed / 8, 0, 1) * 0.5;
     V.lean += (leanT - V.lean) * Math.min(1, real * 3);
     V.Hc += ((74 - s.grade * 1.8) - V.Hc) * Math.min(1, real * 0.6);
-    G.updateGestures(real, V); G.updateWorld(real); if (A.mode === 'keys') { if (s.active) gameTick(); flatTick(real, vs); }
+    G.updateGestures(real, V); G.updateWorld(real); if (A.mode === 'keys') { if (s.active) gameTick(); flatTick(vs); }
     if (A.route) { const pl = A.route.placeAt(V.dist); const nm = pl ? pl.n : ''; if (nm && nm !== A.lastPlace) { A.lastPlace = nm; const en = $('envName'); en.textContent = '📍 ' + nm.toUpperCase(); en.classList.add('show'); setTimeout(() => en.classList.remove('show'), 3500); } else if (!nm) A.lastPlace = ''; }
     if (V.env !== lastEnv && !(A.route && A.lastPlace)) { lastEnv = V.env; const en = $('envName'); en.textContent = G.ENV_NAME[V.env]; en.classList.add('show'); setTimeout(() => en.classList.remove('show'), 3500); }
   }
