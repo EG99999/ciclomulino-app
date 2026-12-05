@@ -159,7 +159,7 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 .goz{left:50%;top:44%;bottom:auto;transform:translate(-50%,-50%);z-index:4}
 .goz button{font-size:16px;padding:22px 34px;min-height:0;width:auto;box-shadow:inset 0 0 0 3px rgba(255,255,255,.18),0 8px 0 rgba(0,0,0,.4)}
 .coach{top:150px} .env{top:210px} .lives{top:140px;left:auto;right:12px;transform:none}
-.keyhelp{left:12px;bottom:116px;transform:none}
+.keyhelp{left:50%;bottom:60px;transform:translateX(-50%);font-size:16px;line-height:1.2;padding:4px 12px}      /* gioco con la tastiera: barra dei tasti nello spazio libero sotto i numeri (lì la striscia del piano col gioco non c'è); prima a sinistra finiva sotto il riquadro grande */
 #cc{display:none !important}
 @media(max-width:1000px){.hudl .nxcard,.hudl .pgcard{display:none} .cluster{grid-template-columns:1fr 1.4fr 1fr 1fr}}
 @media(max-width:760px){.hudl{width:44vw;top:8px} .hudl .tile .s{display:none} .wkp{width:calc(100vw - 24px);top:auto;bottom:228px} .side{display:none} .cluster{bottom:128px;grid-template-columns:1fr 1fr;max-height:none} .goz{top:34%} .coach{top:130px}}
