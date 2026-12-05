@@ -390,24 +390,45 @@ const vmat = () => { if (matCache.__v) return matCache.__v; const m = matCache._
 const bikeCache = new Map();
 /** geometrie della bici (condivise fra i ciclisti con la stessa bici e lo stesso stile: i mezzi tolti dalla strada non le buttano via) */
 function bikeGeos(spec) {
-  const key = (SMOOTH ? 'S' : 'B') + JSON.stringify(spec); let r = bikeCache.get(key); if (r) return r;
+  const key = (SMOOTH ? 'S' : 'B') + JSON.stringify(spec); let r = bikeCache.get(key); if (r) { bikeCache.delete(key); bikeCache.set(key, r); return r; }      // in fondo: usata da poco
   const b = buildBike(spec, SMOOTH), G = d => { if (!d) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.c, 3)); g.setIndex(d.i); g.userData.keep = true; return g; };
   r = { b, frame: G(b.frame), bottle: G(b.bottle), wheels: b.wheels.map(G), cranks: b.cranks.map(G) };
-  if (bikeCache.size > 120) bikeCache.clear(); bikeCache.set(key, r); return r;
+  bikeCache.set(key, r);
+  for (const [k, o] of bikeCache) { if (bikeCache.size <= 60) break; bikeCache.delete(k); for (const g of [o.frame, o.bottle, ...o.wheels, ...o.cranks]) if (g) g.dispose(); }   // colori provati col selettore: via dalla scheda video le meno usate (se servono ancora, three.js le ricarica)
+  return r;
 }
 const hexOf = c => c && c.isColor ? '#' + c.getHexString() : typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c;
 /** braccia: spalla nel busto, omero e avambraccio (m); la mano arriva alle leve (seduti, in piedi) o alla parte bassa della piega (a uovo) */
 export const ARM = { L1: 0.31, L2: 0.31, sh: [0.62, 0.02] };
-export function reach(u, low = false) {
-  const T = u.torso, tg = low ? u.drops : u.hoods; if (!T || !tg || !u.armL || !u.armL.userData.fore) return;
-  const { L1, L2 } = ARM, rx = T.rotation.x, c = Math.cos(rx), s = Math.sin(rx), dy = tg[0] - T.position.y, dz = tg[1] - T.position.z;
-  let ty = dy * c + dz * s - ARM.sh[0], tz = -dy * s + dz * c - ARM.sh[1], d = Math.hypot(ty, tz);
-  const dm = L1 + L2 - 0.004; if (d > dm) { ty *= dm / d; tz *= dm / d; d = dm; }        // troppo lontano: braccio teso verso la leva
+/** braccio a due pezzi verso un punto (in coordinate del busto, rispetto alla spalla): angoli di braccio e avambraccio, gomito in basso */
+function solveArm(ty, tz, c, s) {
+  const { L1, L2 } = ARM; let d = Math.hypot(ty, tz);
+  const dm = L1 + L2 - 0.004; if (d > dm) { ty *= dm / d; tz *= dm / d; d = dm; }        // troppo lontano: braccio teso
   const base = Math.atan2(-tz, -ty), al = Math.acos(clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1));
   let best = null;
   for (const sg of [1, -1]) { const th = base + sg * al, ey = -Math.cos(th) * L1, ez = -Math.sin(th) * L1, wy = (ey + ARM.sh[0]) * c - (ez + ARM.sh[1]) * s; if (!best || wy < best.wy) best = { th, ey, ez, wy }; }   // gomito in basso
-  const fo = Math.atan2(-(tz - best.ez), -(ty - best.ey)) - best.th, inw = Math.asin(clamp((0.3 - (u.hx || 0.21)) / Math.max(0.3, d), -0.5, 0.5));
-  u.armL.rotation.set(best.th, 0, inw); u.armR.rotation.set(best.th, 0, -inw); u.armL.userData.fore.rotation.set(fo, 0, 0); u.armR.userData.fore.rotation.set(fo, 0, 0);
+  return { th: best.th, fo: Math.atan2(-(tz - best.ez), -(ty - best.ey)) - best.th, d };
+}
+export function reach(u, low = false) {
+  const T = u.torso, tg = low ? u.drops : u.hoods; if (!T || !tg || !u.armL || !u.armL.userData.fore) return;
+  const rx = T.rotation.x, c = Math.cos(rx), s = Math.sin(rx), dy = tg[0] - T.position.y, dz = tg[1] - T.position.z;
+  const r = solveArm(dy * c + dz * s - ARM.sh[0], -dy * s + dz * c - ARM.sh[1], c, s), inw = Math.asin(clamp((0.3 - (u.hx || 0.21)) / Math.max(0.3, r.d), -0.5, 0.5));
+  u.armL.rotation.set(r.th, 0, inw); u.armR.rotation.set(r.th, 0, -inw); u.armL.userData.fore.rotation.set(r.fo, 0, 0); u.armR.userData.fore.rotation.set(r.fo, 0, 0);
+}
+/** gesto «bere»: testa un po' indietro, borraccia ferma nella testa col beccuccio alla bocca (inclinata in su), mano destra che la tiene.
+    DRINK: inclinazione della testa, bocca (y, z nella testa), angolo della borraccia, punto di presa lungo la borraccia, mano verso il centro (x) */
+export const DRINK = { tilt: -0.3, mouth: [-0.05, 0.12], ang: 0.73, grip: 0.13, x: 0.07 };
+export function drink(u) {
+  const T = u.torso, a = u.armR, h = u.head; if (!T || !a || !a.userData.fore || !h) return;
+  h.rotation.x = DRINK.tilt; if (u.bottle) u.bottle.visible = true;
+  const ch = Math.cos(DRINK.tilt), sh = Math.sin(DRINK.tilt), my = DRINK.mouth[0] + DRINK.grip * Math.cos(DRINK.ang), mz = DRINK.mouth[1] + DRINK.grip * Math.sin(DRINK.ang);
+  const ty = h.position.y + my * ch - mz * sh - ARM.sh[0], tz = h.position.z + my * sh + mz * ch - ARM.sh[1], dx = DRINK.x - a.position.x;     // presa, nel busto, rispetto alla spalla
+  const { L1, L2 } = ARM, c = Math.cos(T.rotation.x), s = Math.sin(T.rotation.x), H = new THREE.Vector3(dx, ty, tz);
+  const d = Math.min(H.length(), L1 + L2 - 0.004), ax = H.normalize(), a1 = (L1 * L1 + d * d - L2 * L2) / (2 * d), r = Math.sqrt(Math.max(0, L1 * L1 - a1 * a1));
+  const n = new THREE.Vector3(Math.sign(a.position.x), -c * 0.6, s * 0.6); n.addScaledVector(ax, -ax.dot(n)).normalize();      // gomito in fuori e un po' in basso (si vede anche da dietro)
+  const E = ax.clone().multiplyScalar(a1).addScaledVector(n, r), down = new THREE.Vector3(0, -1, 0);
+  a.quaternion.setFromUnitVectors(down, E.clone().normalize());
+  const fd = ax.multiplyScalar(d).sub(E).applyQuaternion(a.quaternion.clone().invert()).normalize(); a.userData.fore.quaternion.setFromUnitVectors(down, fd);
 }
 /** braccio dritto (gesti: saluto, bere…) */
 export const straight = a => { if (a && a.userData.fore) a.userData.fore.rotation.set(0, 0, 0); };
@@ -444,7 +465,7 @@ export function bikerMesh(o) {
     const c = new THREE.Group(); c.position.set(Math.sign(sx) * bk.crankX, LEG.bb[0], LEG.bb[1]); c.add(new THREE.Mesh(B.cranks[sx < 0 ? 1 : 0], vmat())); lean.add(c);   // lato catena: -x
     leg2.push({ th, sh, sx }); cranks.push(c);
   }
-  const bottle = part(0.075, 0.2, 0.075, spec.bottleColor || 0x4bc4ff, 0.3, 0.1, 0.1, g); bottle.visible = false;                      // borraccia in mano (gesto «bere»)
+  const bottle = part(0.075, 0.2, 0.075, spec.bottleColor || 0x4bc4ff, 0, DRINK.mouth[0], DRINK.mouth[1], head); bottle.rotation.x = DRINK.ang; bottle.visible = false;   // borraccia del gesto «bere»: beccuccio alla bocca
   g.userData = { legs, leg2, cranks, torso, head, armL, armR, lean, bottle, dtBottle, wheels, wheelR: R * scale, hoods: bk.hoods, drops: bk.drops, hx: bk.hx };
   g.scale.setScalar(scale); blob(1.0, g); pedal(g.userData, 0); pose(g.userData, 'sit'); return g;
 }

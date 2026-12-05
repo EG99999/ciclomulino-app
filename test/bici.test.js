@@ -8,7 +8,7 @@ import { BIKES, FAMILIES, RIMS, MINE, MY_DEFAULT, resolveBike, perfOf, perfDelta
 import { speedFor, riderSpeed, setBikePerf, bikePerf, BIKE0 } from '../js/physics.js';
 import { buildBike, BGEO } from '../js/bike3d.js';
 import { POSE, ARM } from '../js/models3d.js';
-import { sanitizeSettings, DEFAULTS, migrateSettings } from '../js/settings.js';
+import { sanitizeSettings, DEFAULTS, migrateSettings, remoteSettings, settingsPayload } from '../js/settings.js';
 
 const V28 = ['propel', 'tarmac', 'madone', 'dogma', 'supersix', 'tcr', 'v4rs', 'aeroad', 'teammachine', 'oltre', 's5', 'addict', 'filante', 'venge', 'emonda', 'ultimate', 'r5', 'foil', 'prince'];
 const ALL = [MINE, ...BIKES.map(b => b.id)];
@@ -62,6 +62,16 @@ test('impostazioni: myBike pulito (numeri interi, colori validi), deep fino a 3,
   const old = { ...sanitizeSettings({ bike: 'tarmac' }), myBikeOn: false };
   assert.equal(migrateSettings(old), true); assert.equal(old.bike, MINE);
   old.bike = 'emonda'; assert.equal(migrateSettings(old), false); assert.equal(old.bike, 'emonda', 'dopo il passaggio la scelta resta');
+});
+
+test('OneDrive: impostazioni scritte da una v28 (senza myBike) non toccano «La mia bici» né la bici scelta; quelle di una v29 sì', () => {
+  const local = sanitizeSettings({ bike: MINE, myBikeOn: true, myBike: { ...MY_DEFAULT, frame: '#00ff00', wheels: 1 } });
+  const v28 = settingsPayload(sanitizeSettings({ bike: 'tarmac' })); delete v28.myBike; delete v28.myBikeOn;
+  const a = remoteSettings(v28, local);
+  assert.equal(a.bike, MINE); assert.equal(a.myBike.frame, '#00ff00'); assert.equal(a.myBike.wheels, 1); assert.equal(a.myBikeOn, true);
+  const v29 = settingsPayload(sanitizeSettings({ bike: 'emonda', myBikeOn: true, myBike: { ...MY_DEFAULT, frame: '#0000ff' } }));
+  const b = remoteSettings(v29, local);
+  assert.equal(b.bike, 'emonda'); assert.equal(b.myBike.frame, '#0000ff'); assert.equal(b.myBikeOn, true);
 });
 
 test('bici 3D: geometria valida per ogni bici e stile, ruote a terra, mani sulle leve da seduto', () => {

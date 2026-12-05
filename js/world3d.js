@@ -644,7 +644,7 @@ void main(){
     if (gn && gn !== 'shake') { M.straight(u.armR); if (gn === 'cheer' || gn === 'stretch') M.straight(u.armL); }      // nei gesti il braccio si distende
     if (gn === 'wave' || gn === 'thumbs') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 14) * 0.4 * (gn === 'wave' ? 1 : 0)); }
     else if (gn === 'cheer' || gn === 'stretch') { u.armR.rotation.set(-3.0, 0, Math.sin(gt * 12) * 0.3); u.armL.rotation.set(-3.0, 0, -Math.sin(gt * 12) * 0.3); }
-    else if (gn === 'drink') { u.armR.rotation.set(-2.2, 0, 0.35); u.bottle.visible = true; u.bottle.position.set(0.3, 1.55, 0.35); u.head.rotation.x = -0.3; }
+    else if (gn === 'drink') M.drink(u);                                                // mano alla bocca con la borraccia (segue il busto in ogni posa)
     else if (gn === 'shake') u.head.rotation.y = Math.sin(gt * 18) * 0.5;
     else if (gn === 'bell') u.armR.rotation.set(-1.2, 0, 0);
     g.visible = vis;
