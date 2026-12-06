@@ -7,10 +7,15 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-05 mattoncini-1';
+export const BUILD = '2026-12-06 gradoni-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 31;
+export const VERSION = 32;
 export const NOVITA = [
+  { v: 32, data: '2026-12-06', voci: [
+    'Mattoncini: colline e montagne a gradoni veri, uno scalino alto un mattoncino (1,2 m) coi giunti scuri sul muretto; vicino alla strada resta una fascia piana e la strada è liscia come prima',
+    'Case, chiesa e cascine poggiano sul gradone più basso sotto di loro: mai sospese sopra uno scalino. Filari, recinti, rotoballe, sassi e animali non stanno mai a cavallo di uno scalino',
+    'Vicino a incroci, rotonde e immissioni il terreno resta liscio, così le strade laterali non finiscono sopra un gradone; anche le montagne lontane hanno più gradini',
+    'Gioco con la tastiera: la barra dei tasti sta nello spazio libero sotto i numeri, non copre più la bici'] },
   { v: 31, data: '2026-12-05', voci: [
     'Nuovo stile «Mattoncini» (tasto 7): tutto fatto di blocchi di plastica lucida coi bottoncini in cima, coi colori vivaci di una scatola di giochi',
     'Strada e prati a piastre: vicino a te si vedono i bottoncini, in lontananza le piastre restano lisce (così resta fluido)',

@@ -45,7 +45,7 @@ export class Merger {
     }
   }
   pyramid(w, h, d, color, x, y, z, ry = 0) {
-    if (BRICK) { const n = h > 20 ? 6 : 4; for (let k = 0; k < n; k++) this.box(w * (n - k) / n, h / n, d * (n - k) / n, color, x, y + k * h / n, z, ry); return; }      // Mattoncini: a gradoni
+    if (BRICK) { const n = h > 20 ? Math.min(14, Math.max(6, Math.round(h / 12))) : 4; for (let k = 0; k < n; k++) this.box(w * (n - k) / n, h / n, d * (n - k) / n, color, x, y + k * h / n, z, ry); return; }      // Mattoncini: a gradoni
     const col = new THREE.Color(color), cs = Math.cos(ry), sn = Math.sin(ry), hw = w / 2, hd = d / 2;
     const T = (lx, ly, lz) => [x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs];
     const a = T(-hw, 0, -hd), b = T(hw, 0, -hd), c2 = T(hw, 0, hd), e = T(-hw, 0, hd), t = T(0, h, 0), sh = k => new THREE.Color(col.r * k, col.g * k, col.b * k);

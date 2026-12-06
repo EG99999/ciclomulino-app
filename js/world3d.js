@@ -4,7 +4,7 @@
 // Usa lo stato condiviso G.V (distanza, pendenza, divisa, ostacoli...) e la logica di gioco di scene.js.
 import * as G from './scene.js';
 import { Path } from './path3d.js';
-import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, FLARE, flareW, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, SIGN, TOWN, CHURCH, casaDims } from './layout3d.js';
+import { CH, ROAD_HALF, PED_LAT, DECOR_IN, DECOR_R, onSideRoad, hsh, terrainH, groundH, setTerrainK, setTerrace, cellH, terrainLats, terrainStep, sideRoads, mergeGeom, mergePath, SIDE_DY, XROAD, ROUND, FLARE, flareW, chunkDecor, chunkHazards, chunkCrossings, townDecor, sagratoOf, SIGN, TOWN, CHURCH, casaDims } from './layout3d.js';
 const SIGN_MATS = new Map();                         // facce dei cartelli coi nomi dei paesi: una per nome e tipo, mai liberate
 export const EXTRA_LAT = { rail: 5.0, railHalf: 0.06, ditch: 5.7 };      // Realistico: guardrail in Prealpi, fosso in pianura (m dal centro): fuori dal marciapiede dei pedoni
 import * as M from './models3d.js';
@@ -155,7 +155,7 @@ void main(){
       const want = wk ? 'wk' + G.wkGen() : 'gen'; if (!this.route && want !== this._pathKind) { this._pathKind = want; this.path = new Path(null, wk ? d => G.wkGrade(d) : null); this._cutGen = G.wkCut().gen; }
       this.clearWorld(); return;
     }
-    if (!wk) return; const c = G.wkCut(); if (c.gen === this._cutGen) return; this._cutGen = c.gen; this._kc.clear(); this._studRows = null; this.path.cutY(c.at);
+    if (!wk) return; const c = G.wkCut(); if (c.gen === this._cutGen) return; this._cutGen = c.gen; this._kc.clear(); this._studRows = null; if (this._tsc) this._tsc.clear(); this.path.cutY(c.at);
     for (const [k, old] of this.chunks) if (k * CH >= c.at - 1e-6) { this.chunks.set(k, this._buildChunk(k)); this._dispose(old); }      // prima il nuovo, poi via il vecchio: la strada non sparisce mai
   }
   setStyle(key) {
@@ -163,7 +163,7 @@ void main(){
     this.scene.background = new THREE.Color(st.bg || st.bottom); this.scene.fog = st.fog ? new THREE.Fog(st.fog[0], st.fog[1], st.fog[2]) : null;
     this.sky.material.uniforms.top.value.set(st.top); this.sky.material.uniforms.bottom.value.set(st.bottom);
     this.hemi.color.set(st.hemi[0]); this.hemi.groundColor.set(st.hemi[1]); this.hemi.intensity = st.hemi[2]; this.sun.color.set(st.sun[0]); this.sun.intensity = st.sun[1];
-    M.setSmooth(!!st.smooth); M.setBrick(!!st.brick); this.sky.material.uniforms.sunDir.value.set(...(st.hi ? [SUN.x, SUN.y, SUN.z] : [-0.5, 0.35, -0.6])).normalize();
+    M.setSmooth(!!st.smooth); M.setBrick(!!st.brick); this._tsc = new Map(); setTerrace(st.brick ? (i, l0, l1) => this._terrSmooth(i, l0, l1) : null); this.sky.material.uniforms.sunDir.value.set(...(st.hi ? [SUN.x, SUN.y, SUN.z] : [-0.5, 0.35, -0.6])).normalize();
     const u = this.qMat.uniforms; u.grade.value = st.grade || 0; u.levels.value = st.levels; u.dither.value = st.dither; u.blur.value = st.blur; u.focus.value = st.focus || 0.58; u.bloom.value = st.bloom; u.vig.value = st.vig; u.grain.value = st.grain;
     this.persp.fov = st.fov; this.persp.far = st.view + 450; this.persp.updateProjectionMatrix();     // +450: le montagne lontane (fino a ~570 m) non vengono tagliate dal piano lontano
     this.matV = st.brick ? new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 70, specular: 0x3a3a3a }) : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });      // Mattoncini: plastica lucida
@@ -230,7 +230,7 @@ void main(){
     else this._good = 0;
   }
   /* ---------- mondo a pezzi ---------- */
-  clearWorld() { for (const g of this.chunks.values()) this._dispose(g); this.chunks.clear(); this._studRows = null; if (this.lamps) { for (const l of this.lamps.values()) this.actors.remove(l.g); this.lamps.clear(); } }
+  clearWorld() { for (const g of this.chunks.values()) this._dispose(g); this.chunks.clear(); this._studRows = null; if (this._tsc) this._tsc.clear(); if (this.lamps) { for (const l of this.lamps.values()) this.actors.remove(l.g); this.lamps.clear(); } }
   /** le tre luci dei semafori: una scatola per colore, accesa o spenta secondo lo stato dell'incrocio */
   _updateLights() {
     const X = G.XING, dist = V.dist, n = G.junctions.length; this.lamps = this.lamps || new Map();
@@ -297,13 +297,52 @@ void main(){
     const s = terrainStep(this.style.quant), L = terrainLats(this.style.W); let j = 0; while (j < L.length - 2 && L[j + 1] < lat) j++;
     return this._groundBrick(Math.floor(d / s) * s + s / 2, (L[j] + L[j + 1]) / 2);
   }
-  /** Mattoncini: terreno a piastre, ogni riquadro di un colore pieno (vertici non condivisi). Per riquadro gli stessi due triangoli di Merger.strip:
-   *  groundH resta uguale alla mesh (scenario, pedoni e strade laterali ci stanno sopra come negli altri stili) */
+  /** Mattoncini: terreno a piastre, ogni riquadro di un colore pieno (vertici non condivisi). Fuori dalla fascia a bordo strada (TERRACE_BAND) i riquadri
+   *  sono gradoni piani (cellH) coi muretti verticali verso i vicini; nella fascia e sotto le strade laterali gli stessi due triangoli di Merger.strip.
+   *  groundH dà la stessa quota (scenario, pedoni e strade laterali ci stanno sopra come negli altri stili) */
   _plates(T, rows, d0, step, lats) {
-    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < lats.length - 1; j++) {
-      const a = rows[i][j], b = rows[i][j + 1], c2 = rows[i + 1][j], e = rows[i + 1][j + 1], col = new THREE.Color(this._groundBrick(d0 + (i + 0.5) * step, (lats[j] + lats[j + 1]) / 2));
-      T.tri(a, b, c2, col); T.tri(b, e, c2, col);           // giro antiorario visto dall'alto: la normale va in su
+    const st = this.style, gi0 = Math.round(d0 / step), nL = lats.length, base = rows.map((r, i) => r[0][1] - terrainH(d0 + i * step, lats[0], st.amp, st.quant));
+    const hc = new Map(), H = (gi, j) => { const k = gi * 64 + j; let v = hc.get(k); if (v === undefined) hc.set(k, v = cellH(gi, j, st.amp, st.quant, st.W)); return v; };
+    const rel = (gi, j, d, cj) => { const h = H(gi, j); return h != null ? h : terrainH(d, lats[cj], st.amp, st.quant); };      // quota dello spigolo cj del riquadro (gi, j) alla riga d
+    const colOf = (gi, j) => new THREE.Color(this._groundBrick((gi + 0.5) * step, (lats[j] + lats[j + 1]) / 2));
+    const wall = (p, q, ya0, ya1, yb0, yb1, ca, cb) => {             // muretto fra due riquadri lungo lo spigolo p-q: quote del primo (ya) e del secondo (yb)
+      if (Math.abs(ya0 - yb0) < 1e-4 && Math.abs(ya1 - yb1) < 1e-4) return;
+      const c = (ya0 + ya1 >= yb0 + yb1 ? ca : cb).clone().multiplyScalar(0.78);      // il fianco del gradone più alto, un po' in ombra
+      const A0 = [p[0], ya0, p[2]], A1 = [q[0], ya1, q[2]], B0 = [p[0], yb0, p[2]], B1 = [q[0], yb1, q[2]];
+      if (Math.abs(ya0 - ya1) > 1e-4 || Math.abs(yb0 - yb1) > 1e-4) { T.tri(A0, A1, B1, c); T.tri(A0, B1, B0, c); return; }      // verso un riquadro inclinato: un solo pezzo
+      const lo = Math.min(ya0, yb0), hi = Math.max(ya0, yb0), dark = c.clone().multiplyScalar(0.55), seam = 0.05;      // fra due gradoni: un mattoncino ogni 1,2 m, con la fuga scura in mezzo
+      for (let y = lo; y < hi - 1e-4; y += 1.2) {
+        const y1 = Math.min(hi, y + 1.2), ys = Math.max(y, y1 - seam), q0 = [p[0], y, p[2]], q1 = [q[0], y, q[2]], s0 = [p[0], ys, p[2]], s1 = [q[0], ys, q[2]], t0 = [p[0], y1, p[2]], t1 = [q[0], y1, q[2]];
+        T.tri(q0, q1, s1, c); T.tri(q0, s1, s0, c); if (y1 < hi - 1e-4) { T.tri(s0, s1, t1, dark); T.tri(s0, t1, t0, dark); } else { T.tri(s0, s1, t1, c); T.tri(s0, t1, t0, c); }
+      }
+    };
+    for (let i = 0; i < rows.length - 1; i++) {
+      const gi = gi0 + i, dA = d0 + i * step, dB = dA + step;
+      for (let j = 0; j < nL - 1; j++) {
+        const pa = rows[i][j], pb = rows[i][j + 1], pc = rows[i + 1][j], pe = rows[i + 1][j + 1], col = colOf(gi, j);
+        const a = [pa[0], base[i] + rel(gi, j, dA, j), pa[2]], b = [pb[0], base[i] + rel(gi, j, dA, j + 1), pb[2]], c2 = [pc[0], base[i + 1] + rel(gi, j, dB, j), pc[2]], e = [pe[0], base[i + 1] + rel(gi, j, dB, j + 1), pe[2]];
+        T.tri(a, b, c2, col); T.tri(b, e, c2, col);           // giro antiorario visto dall'alto: la normale va in su
+        if (j < nL - 2) wall(pb, pe, b[1], e[1], base[i] + rel(gi, j + 1, dA, j + 1), base[i + 1] + rel(gi, j + 1, dB, j + 1), col, colOf(gi, j + 1));      // verso il riquadro a fianco
+        wall(pa, pb, a[1], b[1], base[i] + rel(gi - 1, j, dA, j), base[i] + rel(gi - 1, j, dA, j + 1), col, colOf(gi - 1, j));      // verso il riquadro prima (anche nel pezzo prima: lo spigolo di fine pezzo lo fa il pezzo dopo)
+      }
     }
+  }
+  /** Mattoncini: il riquadro (riga i dei gradoni, fra i campioni laterali l0 e l1) tocca una strada laterale (incrocio, rotonda, immissione)? Allora resta inclinato */
+  _terrSmooth(i, l0, l1) {
+    const s = terrainStep(this.style.quant), m = 1.5; let r = this._tsc.get(i);
+    if (!r) {
+      const a = i * s - m, b = (i + 1) * s + m; r = [];
+      for (const q of this._sideRoads(a, b)) {
+        let box = null;
+        if (q.k === 'rect') box = [q.d0, q.d1, q.l0, q.l1];
+        else if (q.k === 'disc') box = [q.d - q.r, q.d + q.r, q.l - q.r, q.l + q.r];
+        else if (q.k === 'path') { box = [Infinity, -Infinity, Infinity, -Infinity]; for (const [d, l] of q.pts) { box[0] = Math.min(box[0], d - q.w); box[1] = Math.max(box[1], d + q.w); box[2] = Math.min(box[2], l - q.w); box[3] = Math.max(box[3], l + q.w); } }
+        if (box && box[0] < b && box[1] > a) r.push(box);          // l'allargamento delle rotonde (flare) sta nella fascia a bordo strada
+      }
+      if (this._tsc.size > 3000) this._tsc.clear(); this._tsc.set(i, r);
+    }
+    for (const q of r) if (q[2] < l1 + m && q[3] > l0 - m) return true;
+    return false;
   }
   /** Mattoncini: strada a piastre grigio scuro, righe bianche ai bordi e tratteggio bianco in mezzo */
   _roadBrick(R, d0, d1) {
@@ -345,7 +384,7 @@ void main(){
     };
     const a = Math.floor((dist - STUD.back) / STUD.p), b = Math.ceil((dist + far) / STUD.p);
     for (const k of rows.keys()) if (k < a || k > b) rows.delete(k);
-    for (let i = a; i <= b; i++) { let row = rows.get(i); if (!row) rows.set(i, row = this._studRow(i * STUD.p)); for (let j = 0; j < row.length; j += 6) put(row[j], row[j + 1], row[j + 2], row[j + 3], row[j + 4], row[j + 5], 1); }
+    for (let i = a; i <= b; i++) { let row = rows.get(i); if (!row) rows.set(i, row = this._studRow((i + 0.5) * STUD.p)); for (let j = 0; j < row.length; j += 6) put(row[j], row[j + 1], row[j + 2], row[j + 3], row[j + 4], row[j + 5], 1); }      // a metà passo: mai sul bordo di un gradone (righe ogni 6 m)
     for (let c = Math.floor((dist - STUD.back) / CH); c <= Math.floor((dist + far) / CH); c++) { const g = this.chunks.get(c), q = g && g.userData.studs; if (!q) continue; for (let j = 0; j < q.length; j += 7) if (q[j + 6] > 0) put(q[j], q[j + 1], q[j + 2], q[j + 3], q[j + 4], q[j + 5], q[j + 6] / STUD.p); }      // passo 0: coperto da un altro blocco
     s.count = n; s.instanceMatrix.needsUpdate = true; s.instanceColor.needsUpdate = true; this.studN = n;
   }

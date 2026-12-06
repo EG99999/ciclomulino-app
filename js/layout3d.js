@@ -32,6 +32,36 @@ export function terrainLats(W = 90) {
 }
 /** passo (m) delle righe della mesh del terreno lungo la strada: 6 m con il terreno a gradini (voxel), sennò 4 m */
 export const terrainStep = quant => quant ? 6 : 4;
+/* Mattoncini (v32, scelte di Elia del 6 dic 2026): gradoni veri. Fuori dalla fascia a bordo strada (TERRACE_BAND m dal centro) ogni riquadro della mesh
+   è una piastra piana alla quota di terrainH nel suo centro (già arrotondata al mattoncino, 1,2 m, rispetto alla strada), coi muretti verticali fra un
+   riquadro e l'altro. TER = null negli altri stili (Voxel compreso); sennò TER(i, l0, l1) → true se il riquadro (riga i, fra i campioni l0 e l1) tocca
+   una strada laterale: lì il terreno resta inclinato com'era (la strada laterale ci è posata sopra) */
+let TER = null;
+export function setTerrace(f) { TER = f || null; }
+export const TERRACE_BAND = 11;
+/** quota (m, rispetto alla strada) della piastra a gradoni nella riga i (una ogni terrainStep m) fra i campioni laterali j e j+1; null = riquadro inclinato */
+export function cellH(i, j, amp, quant, W = 90) {
+  if (!TER || !quant) return null;
+  const L = terrainLats(W), l0 = L[j], l1 = L[j + 1]; if (l1 == null || Math.max(Math.abs(l0), Math.abs(l1)) <= TERRACE_BAND + 1e-9 || TER(i, l0, l1)) return null;
+  return terrainH((i + 0.5) * terrainStep(quant), (l0 + l1) / 2, amp, quant);
+}
+/** Mattoncini, gradoni: mezza pianta (lungo la strada, di lato) degli elementi di scenario larghi. Gli alberi poggiano sul tronco */
+export const DECOR_FOOT = { vine: [3.1, 3.2], fence: [0.3, 3.1], hay: [1.3, 1.3], rock: [1.7, 1.5], cow: [1.2, 0.6], sheep: [0.8, 0.5], goat: [0.8, 0.5], bush: [1.1, 1.1], flower: [0.9, 0.9] };
+/** true se coi gradoni la pianta (±rd, ±rl) sta a cavallo di uno scalino: lì un filare o una mucca resterebbero sospesi a metà */
+export function onStep(d, lat, rd, rl, amp, quant, W = 90) {
+  if (!TER || !quant) return false;
+  let lo = Infinity, hi = -Infinity;
+  for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const h = groundH(d + a * rd, lat + b * rl, amp, quant, W); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  return hi - lo > 0.6;
+}
+/** quota (assoluta) d'appoggio di un edificio largo ±rd m lungo la strada e ±rl di lato. Coi gradoni il gradone più basso sotto la sua pianta:
+ *  mai sospeso sopra un salto, dietro entra nel gradone più alto come una casa addossata al pendio. Negli altri stili il terreno al centro, come prima */
+export function footY(path, d, lat, rd, rl, amp, quant, W = 90) {
+  let y = path.frame(d, lat).y + groundH(d, lat, amp, quant, W); if (!TER || !quant) return y;
+  const nd = Math.max(1, Math.ceil(rd / 2.5)), nl = Math.max(1, Math.ceil(rl / 2.5));        // campioni ogni ≤ 2,5 m: i gradoni sono larghi almeno 5 m, nessuno sfugge
+  for (let a = -nd; a <= nd; a++) for (let b = -nl; b <= nl; b++) { const dd = d + 0.95 * rd * a / nd, ll = lat + 0.95 * rl * b / nl; y = Math.min(y, path.frame(dd, 0).y + groundH(dd, ll, amp, quant, W)); }      // anche la strada sale: quote assolute
+  return y;
+}
 /** quota del terreno COME LA DISEGNA LA MESH: terrainH sui vertici (campioni laterali × righe ogni terrainStep m), dentro ogni
  *  quadrato gli stessi due triangoli di Merger.strip. Tutto ciò che sta per terra (scenario, pedoni, strade laterali e le auto
  *  che ci passano) usa questa, così niente galleggia e niente sprofonda (prima: terrainH esatto contro una mesh rada, fino a 4 m di scarto). */
@@ -39,6 +69,7 @@ export function groundH(d, lat, amp, quant = 0, W = 90) {
   const L = terrainLats(W), n = L.length, s = terrainStep(quant), l = clamp(lat, L[0], L[n - 1]);
   let j = 0; while (j < n - 2 && L[j + 1] < l) j++;
   const u = (l - L[j]) / (L[j + 1] - L[j]), i0 = Math.floor(d / s), v = d / s - i0, da = i0 * s, db = da + s, h = (dd, ll) => terrainH(dd, ll, amp, quant);
+  const t = cellH(i0, j, amp, quant, W); if (t != null) return t;                 // Mattoncini: piastra piana del gradone
   const a = h(da, L[j]), b = h(da, L[j + 1]), c = h(db, L[j]), e = h(db, L[j + 1]);
   return u + v <= 1 ? a + u * (b - a) + v * (c - a) : e + (1 - u) * (c - e) + (1 - v) * (b - e);
 }
@@ -170,7 +201,7 @@ export function townSigns(a, b, { envOf, townOf, roadsAt = null }) {
 /** case, chiesa e lampioni del paese nel pezzo c. opts: { envOf, townOf, path, amp, quant, W, roadsAt(a, b) → sideRoads } */
 export function townDecor(c, { envOf, townOf, path, amp, quant = 0, W = 90, roadsAt = null }) {
   const out = [], d0 = c * CH, d1 = d0 + CH, S = TOWN.slot, roads = roadsAt ? roadsAt(d0 - 20, d1 + 20) : null;
-  const put = (type, d, lat, k, side) => { const f = path.frame(d, lat); out.push({ type, env: 'city', x: f.x, y: f.y + groundH(d, lat, amp, quant, W), z: f.z, yaw: f.yaw, k, d, lat, side }); };
+  const put = (type, d, lat, k, side) => { const f = path.frame(d, lat), [rd, rl] = type === 'casa' ? [casaDims(k).w / 2, casaDims(k).dp / 2] : type === 'chiesa' ? [9, CHURCH.dp / 2] : [0, 0]; out.push({ type, env: 'city', x: f.x, y: footY(path, d, lat, rd, rl, amp, quant, W), z: f.z, yaw: f.yaw, k, d, lat, side }); };      // case e chiesa: sui gradoni appoggiate al più basso (footY)
   const churches = new Map(), chOf = d => { const t = townOf(d); if (!t) return null; const key = t.i + ':' + t.start; if (!churches.has(key)) churches.set(key, churchOf(t, envOf, roadsAt)); return churches.get(key); };
   for (let s = Math.floor(d0 / S); (s + 0.5) * S < d1 + S; s++) {
     const dS = (s + 0.5) * S; if (dS < d0 || dS >= d1) continue;
@@ -203,7 +234,8 @@ export function chunkDecor(c, opts) {
       const env = envOf(d), type = pick(env, hsh(seed + 17 + side * 5)), r = R[type] || 2, base = (inner ? inner(env) : DECOR_IN) + r, lat = side * (base + hsh(seed + 11 + side) * Math.max(6, lim - base));      // mai un edificio o una casa sulla strada: la distanza minima dipende da quanto è grande
       if (!type) continue;
       if (roads && onSideRoad(roads, d, lat, r)) continue;     // né sulle strade laterali di incroci, rotonde e immissioni
-      const f = path.frame(d, lat), y = f.y + groundH(d, lat, amp, quant, W);
+      if (DECOR_FOOT[type] && onStep(d, lat, ...DECOR_FOOT[type], amp, quant, W)) continue;      // Mattoncini: niente filari, recinti o animali a cavallo di un gradone
+      const f = path.frame(d, lat), y = type === 'house' ? footY(path, d, lat, r * 0.75, r * 0.75, amp, quant, W) : f.y + groundH(d, lat, amp, quant, W);      // la cascina: sui gradoni mai sospesa (footY)
       out.push({ type, env, x: f.x, y, z: f.z, yaw: f.yaw, k: seed + (side > 0 ? 1 : 0), d, lat });
     }
   }

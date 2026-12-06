@@ -9,7 +9,7 @@ import { World3D, STYLES, STUD, pedLat, SPRITE_SIZE, FAR_PICK, EXTRA_LAT } from 
 import { readFileSync } from 'node:fs';
 import * as M from '../js/models3d.js';
 import { Path } from '../js/path3d.js';
-import { CH, ROAD_HALF, DECOR_R, chunkDecor, townDecor, decorType, casaDims, TOWN, CHURCH, SIGN, terrainLats, groundH } from '../js/layout3d.js';
+import { CH, ROAD_HALF, DECOR_R, chunkDecor, townDecor, decorType, casaDims, TOWN, CHURCH, SIGN, terrainLats, groundH, setTerrace, cellH, terrainStep, terrainH, TERRACE_BAND, DECOR_FOOT } from '../js/layout3d.js';
 
 /* ---------- THREE minimo: quanto basta per costruire la geometria in Node ---------- */
 class Color {
@@ -19,6 +19,7 @@ class Color {
   lerp(c, t) { this.r += (c.r - this.r) * t; this.g += (c.g - this.g) * t; this.b += (c.b - this.b) * t; return this; }
   set(v) { if (v && v.isColor) { this.r = v.r; this.g = v.g; this.b = v.b; return this; } return this.setHex(v); }
   setRGB(r, g, b) { Object.assign(this, { r, g, b }); return this; }
+  clone() { return new Color(this.r, this.g, this.b); }
   multiplyScalar(k) { this.r *= k; this.g *= k; this.b *= k; return this; }
 }
 class Obj3 { constructor() { this.children = []; this.userData = {}; this.position = { set(x, y, z) { Object.assign(this, { x, y, z }); } }; this.scale = { set() {} }; this.center = { set() {} }; } add(...o) { this.children.push(...o); } remove() {} traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); } }
@@ -33,10 +34,11 @@ Object.assign(V, { theme: 'country', hazards: true, traffic: true, clearAt: null
 function world(key) {
   const w = Object.create(World3D.prototype);
   Object.assign(w, { style: STYLES[key], key, path: new Path(null), route: null, sprites: new Proxy({}, { get: () => ({}) }), matV: {}, matM: {}, world: { add() {}, remove() {} }, chunks: new Map() });
-  w._buildChunk = c => { M.setBrick(key === 'brick'); return World3D.prototype._buildChunk.call(w, c); };      // Mattoncini: i modelli a blocchi coi bottoncini valgono solo per il suo stile
+  w._tsc = new Map(); w.use = () => { M.setBrick(key === 'brick'); setTerrace(key === 'brick' ? (i, l0, l1) => w._terrSmooth(i, l0, l1) : null); };      // come setStyle: Mattoncini = modelli a blocchi e gradoni, solo nel suo stile
+  w._buildChunk = c => { w.use(); return World3D.prototype._buildChunk.call(w, c); };
   const cache = new Map(), nc = new Map();
-  w.chunk = c => { if (!cache.has(c)) { const g = w._buildChunk(c), n = g.children.length; w.chunks.set(c, g); cache.set(c, { T: tris(g.children[n - 3]), R: tris(g.children[n - 2]) }); } return cache.get(c); };
-  w.near = d => { const c = Math.floor(d / CH); if (!nc.has(c)) { const a = w.chunk(c - 1), b = w.chunk(c), e = w.chunk(c + 1); nc.set(c, { T: [...a.T, ...b.T, ...e.T], R: [...a.R, ...b.R, ...e.R] }); } return nc.get(c); };   // un incrocio o un'immissione a cavallo di due pezzi sta in uno solo
+  w.chunk = c => { w.use(); if (!cache.has(c)) { const g = w._buildChunk(c), n = g.children.length; w.chunks.set(c, g); cache.set(c, { T: tris(g.children[n - 3]), R: tris(g.children[n - 2]) }); } return cache.get(c); };
+  w.near = d => { w.use(); const c = Math.floor(d / CH); if (!nc.has(c)) { const a = w.chunk(c - 1), b = w.chunk(c), e = w.chunk(c + 1); nc.set(c, { T: [...a.T, ...b.T, ...e.T], R: [...a.R, ...b.R, ...e.R] }); } return nc.get(c); };   // un incrocio o un'immissione a cavallo di due pezzi sta in uno solo
   return w;
 }
 function tris(mesh) {
@@ -56,6 +58,15 @@ function heightsAt(T, x, z) {
   return out;
 }
 const top = a => a.length ? Math.max(...a) : NaN;
+/** Mattoncini, edifici sui gradoni (layout3d footY): sotto la pianta (rd m lungo la strada, rl di lato) il terreno non è mai più basso dell'edificio
+ *  (niente case sospese sopra un salto) e l'edificio non scende sotto il gradone più basso. Ritorna di quanto sbaglia (0 = bene) */
+function footErr(T, it, rd, rl) {
+  const fx = Math.sin(it.yaw), fz = Math.cos(it.yaw), at = (a, b) => top(heightsAt(T, it.x + fx * a * rd - fz * b * rl, it.z + fz * a * rd + fx * b * rl));
+  let lo = Infinity, inLo = Infinity;
+  for (let a = -1.15; a <= 1.151; a += 0.115) for (let b = -1.15; b <= 1.151; b += 0.115) { const g = at(a, b); if (!Number.isFinite(g)) continue; lo = Math.min(lo, g); if (Math.abs(a) <= 0.85 && Math.abs(b) <= 0.85) inLo = Math.min(inLo, g); }      // qui la pianta è dritta, la strada no: dentro 0,85, fuori 1,15
+  return Math.max(it.y - inLo, lo - it.y, 0);
+}
+const footOf = it => it.type === 'casa' ? [casaDims(it.k).w / 2, casaDims(it.k).dp / 2] : it.type === 'chiesa' ? [9, CHURCH.dp / 2] : it.type === 'house' ? [DECOR_R.house * 0.75, DECOR_R.house * 0.75] : null;
 
 /* ---------- auto agli incroci, nelle rotonde e nelle immissioni: sulla strada sotto di loro ---------- */
 // Per ogni posizione: c'è asfalto disegnato sotto l'auto, l'auto ci sta sopra, l'asfalto segue il terreno (niente terreno sopra, niente aria sotto).
@@ -108,7 +119,8 @@ for (const D of [M.DECOR, M.DECOR_REAL]) for (const k of Object.keys(D)) { const
 test('scenario: posato sul terreno come lo disegna la mesh (niente alberi sospesi o sepolti)', () => {
   for (const key of ['voxel', 'ps1', 'iso', 'real', 'brick']) {
     const w = world(key); let worst = 0, n = 0;
-    for (let c = 0; c < 30; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
+    const cap = new Map(), build = c => { if (!cap.has(c)) { captured.length = 0; w.chunk(c); cap.set(c, captured.slice()); } return w.chunk(c); };      // gli elementi di ogni pezzo, anche se l'ha costruito il vicino
+    for (let c = 0; c < 30; c++) { const ch = build(c), T3 = key === 'brick' ? [...(c ? build(c - 1).T : []), ...ch.T, ...build(c + 1).T] : null; for (const it of cap.get(c)) { const fp = key === 'brick' && footOf(it); if (fp) { n++; worst = Math.max(worst, footErr(T3, it, ...fp)); continue; } const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }      // Mattoncini: le cascine sul gradone più basso sotto di loro
     assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
   }
 });
@@ -272,7 +284,8 @@ test('paese nel mondo 3D (PAESE bloccato): case e chiesa posate sul terreno, fuo
   try {
     for (const key of ['voxel', 'ps1', 'iso', 'real', 'brick']) {
       const w = world(key); let worst = 0, n = 0, types = new Set();
-      for (let c = 0; c < 24; c++) { captured.length = 0; const ch = w.chunk(c); for (const it of captured) { types.add(it.type); const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }
+      const cap = new Map(), build = c => { if (!cap.has(c)) { captured.length = 0; w.chunk(c); cap.set(c, captured.slice()); } return w.chunk(c); };
+      for (let c = 0; c < 24; c++) { const ch = build(c), T3 = key === 'brick' ? [...(c ? build(c - 1).T : []), ...ch.T, ...build(c + 1).T] : null; for (const it of cap.get(c)) { types.add(it.type); const fp = key === 'brick' && footOf(it); if (fp) { n++; worst = Math.max(worst, footErr(T3, it, ...fp)); continue; } const g = top(heightsAt(ch.T, it.x, it.z)); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(it.y - g)); } }      // Mattoncini: case e chiesa sul gradone più basso sotto la pianta
       assert.ok(types.has('casa') && types.has('chiesa') && types.has('lamp'), key + ': ' + [...types].join(', '));
       assert.ok(n > 300, key + ': elementi ' + n); assert.ok(worst < 0.12, `${key}: scarto massimo ${worst.toFixed(3)} m`);
     }
@@ -360,11 +373,65 @@ test('Mattoncini: terreno a piastre di un colore solo, rivolte in su; bottoncini
         assert.ok(Array.isArray(g.userData.studs) && g.userData.studs.length % 7 === 0, th + ': bottoncini dello scenario');
         assert.equal(o._buildChunk(c).userData.studs, null, th + ': negli altri stili no');
         const col = T.attributes.color.array; for (let i = 0; i < col.length; i += 9) assert.ok(col[i] === col[i + 3] && col[i + 3] === col[i + 6] && col[i + 1] === col[i + 4] && col[i + 2] === col[i + 5], th + ': piastra di un colore solo');
-        const nr = T.attributes.normal.array; for (let i = 1; i < nr.length; i += 3) assert.ok(nr[i] > 0, th + ': le piastre guardano in su');
+        const nr = T.attributes.normal.array; for (let i = 1; i < nr.length; i += 3) assert.ok(nr[i] > 0 || Math.abs(nr[i]) < 1e-6, th + ': le piastre guardano in su (i muretti dei gradoni sono verticali)');
       }
       let n = 0, worst = 0;
-      for (let d = 2410; d < 2440; d += 0.5) { const ch = w.near(d), row = w._studRow(d); for (let j = 0; j < row.length; j += 6) { const g = top(heightsAt(ch.T, row[j], row[j + 2])); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(row[j + 1] - g)); } }
+      for (let d = 2410.25; d < 2440; d += 0.5) { const ch = w.near(d), row = w._studRow(d); for (let j = 0; j < row.length; j += 6) { const g = top(heightsAt(ch.T, row[j], row[j + 2])); if (!Number.isFinite(g)) continue; n++; worst = Math.max(worst, Math.abs(row[j + 1] - g)); } }      // le file sono a metà passo (mai sul bordo di un gradone)
       assert.ok(n > 500, th + ': bottoncini ' + n); assert.ok(worst < 0.02, th + ': bottoncino staccato dalla piastra di ' + worst.toFixed(3) + ' m');
+    } finally { V.theme = 'country'; }
+  }
+});
+
+test('Mattoncini, gradoni (v32): fuori dalla fascia piastre piane a multipli di 1,2 m, mesh = groundH, muretto fra gradoni diversi; negli altri stili come prima', () => {
+  for (const th of ['hills', 'mountains']) {
+    V.theme = th;
+    try {
+      const w = world('brick'), st = STYLES.brick, s = terrainStep(st.quant), L = terrainLats(st.W);
+      let cells = 0, raised = 0, walls = 0, worst = 0;
+      for (const c of [3, 20]) {
+        const T = w.chunk(c).T, vert = T.filter(([ax, , az, bx, , bz, cx, , cz]) => Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < 1e-6);
+        w.use();
+        for (let i = Math.ceil(c * CH / s); i < (c + 1) * CH / s - 1; i++) for (let j = 0; j < L.length - 1; j++) {
+          const H = cellH(i, j, st.amp, st.quant, st.W); if (H == null) continue; cells++; if (H !== 0) raised++;
+          assert.ok(Math.abs(H / 1.2 - Math.round(H / 1.2)) < 1e-9, th + ': gradone a ' + H + ' m, non un multiplo di 1,2');
+          assert.ok(Math.min(Math.abs(L[j]), Math.abs(L[j + 1])) >= TERRACE_BAND - 1e-9, th + ': gradone dentro la fascia a bordo strada');
+          for (const [u, v] of [[0.3, 0.3], [0.7, 0.5], [0.5, 0.8]]) {          // dentro il riquadro: groundH costante e uguale alla mesh
+            const d = (i + u) * s, lat = L[j] + v * (L[j + 1] - L[j]), f = w.path.frame(d, lat), g = groundH(d, lat, st.amp, st.quant, st.W), m = top(heightsAt(T, f.x, f.z));
+            assert.equal(g, H, th + ': groundH nel riquadro'); worst = Math.max(worst, Math.abs(f.y + g - m));
+          }
+          const H2 = j + 2 < L.length ? cellH(i, j + 1, st.amp, st.quant, st.W) : null;      // muretto verso il riquadro a fianco
+          if (H2 != null && H2 !== H) {
+            const d = (i + 0.5) * s, f = w.path.frame(d, L[j + 1]), y = f.y + (H + H2) / 2;
+            const ok = vert.some(([ax, ay, az, bx, by, bz, cx, cy, cz]) => {
+              const xs = [ax, bx, cx], zs = [az, bz, cz], ys = [ay, by, cy];
+              if (y < Math.min(...ys) - 1e-6 || y > Math.max(...ys) + 1e-6 || f.x < Math.min(...xs) - 1e-3 || f.x > Math.max(...xs) + 1e-3 || f.z < Math.min(...zs) - 1e-3 || f.z > Math.max(...zs) + 1e-3) return false;
+              return true;
+            });
+            assert.ok(ok, th + ': manca il muretto fra i gradoni a ' + d.toFixed(1) + ' m, ' + L[j + 1] + ' m'); walls++;
+          }
+        }
+      }
+      assert.ok(cells > 200 && raised > 20, th + ': gradoni ' + cells + ' (sollevati ' + raised + ')'); assert.ok(walls > 10, th + ': muretti ' + walls);
+      assert.ok(worst < 0.03, th + ': piastra staccata da groundH di ' + worst.toFixed(3) + ' m');
+    } finally { V.theme = 'country'; }
+  }
+  const o = world('voxel'); o.use();
+  assert.equal(cellH(5, 20, 9, 1.5, 90), null, 'Voxel (quant 1,5): niente gradoni, groundH interpola come prima');
+  world('real').use(); assert.equal(cellH(5, 20, 9, 0, 110), null, 'Realistico: niente gradoni');
+  setTerrace(null);
+});
+test('Mattoncini, gradoni: filari, recinti, rotoballe, sassi e animali mai a cavallo di uno scalino (sotto la pianta la mesh è piana); ne restano abbastanza', () => {
+  for (const th of ['country', 'hills', 'mountains']) {
+    V.theme = th;
+    try {
+      const w = world('brick'), cap = new Map(), build = c => { if (!cap.has(c)) { captured.length = 0; w.chunk(c); cap.set(c, captured.slice()); } return w.chunk(c); };
+      let n = 0, worst = 0, at = '';
+      for (let c = 0; c < 30; c++) { const ch = build(c), T3 = [...(c ? build(c - 1).T : []), ...ch.T, ...build(c + 1).T];
+        for (const it of cap.get(c)) { const fp = DECOR_FOOT[it.type]; if (!fp) continue; n++;
+          const fx = Math.sin(it.yaw), fz = Math.cos(it.yaw), hs = [];
+          for (const a of [-0.85, 0, 0.85]) for (const b of [-0.85, 0, 0.85]) { const g = top(heightsAt(T3, it.x + fx * a * fp[0] - fz * b * fp[1], it.z + fz * a * fp[0] + fx * b * fp[1])); if (Number.isFinite(g)) hs.push(g); }
+          const sp = Math.max(...hs) - Math.min(...hs); if (sp > worst) { worst = sp; at = it.type + ' nel pezzo ' + c; } } }
+      assert.ok(n > 80, th + ': elementi ' + n); assert.ok(worst < 0.75, th + ': ' + at + ' a cavallo di ' + worst.toFixed(2) + ' m');      // 0,75: la pendenza della strada sotto 6 m di filare
     } finally { V.theme = 'country'; }
   }
 });
