@@ -109,7 +109,7 @@ export function wkPredict(d) {
 }
 /** fissa le celle fino alla distanza d: pendenza (cambia al massimo di 0,4 punti ogni 4 m: niente gradini) e ambienti */
 function wkFreeze(d) {
-  const need = Math.floor((d - WK.d0) / WK_CELL) + 1;
+  const need = Math.max(0, Math.floor((d - WK.d0) / WK_CELL) + 1);      // almeno la prima cella: dietro la partenza (d < d0) vale quella, mai un elenco vuoto
   for (let n = WK.g.length; n <= need; n++) {
     const x = WK.d0 + n * WK_CELL, p = wkPredict(x + WK_CELL / 2);
     WK.tx.push(p.t); WK.g.push(n ? WK.g[n - 1] + clamp(p.g - WK.g[n - 1], -0.4, 0.4) : p.g); wkScanEnv(x, p.g);

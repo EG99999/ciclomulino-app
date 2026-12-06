@@ -9,6 +9,7 @@ const SIGN_MATS = new Map();                         // facce dei cartelli coi n
 export const EXTRA_LAT = { rail: 5.0, railHalf: 0.06, ditch: 5.7 };      // Realistico: guardrail in Prealpi, fosso in pianura (m dal centro): fuori dal marciapiede dei pedoni
 import * as M from './models3d.js';
 import { resolveBike } from './bikes.js';
+import { tallK, tallFov } from './touch.js';      // telefono in verticale: inquadratura più alta (v33)
 const NPC_BIKE = {};                                    // bici dei ciclisti del gioco: una sola risoluzione per modello
 
 const V = G.V;
@@ -130,12 +131,13 @@ void main(){
       this.qMat.uniforms.res.value.set(w, h); this.persp.aspect = w / h; this.persp.updateProjectionMatrix(); this.canvas.style.imageRendering = 'auto';
       this.rtInfo = w + '×' + h + (ms ? ' MSAA ' + this.rt.samples + '×' : ' senza MSAA') + ' · scala ' + Math.round(HI_SCALE[this.hiLevel || 0] * 100) + '%'; return;
     }
-    const mul = this.quality >= 3 ? 1 : this.quality === 2 ? 1.6 : 2.4, px = Math.max(1, (st.vw ? innerWidth / st.vw : st.px) * mul);      // vw: larghezza fissa dell'immagine (PS2: 640)
-    const w = Math.max(160, Math.ceil(innerWidth / px)), h = Math.max(90, Math.ceil(innerHeight / px));
+    const mul = this.quality >= 3 ? 1 : this.quality === 2 ? 1.6 : 2.4, px0 = (st.vw ? innerWidth / st.vw : st.px) * mul;      // vw: larghezza fissa dell'immagine (PS2: 640)
+    const px = Math.max(1, Math.min(px0, innerWidth / 160, innerHeight / 90));      // almeno 160×90 punti, ma con le proporzioni dello schermo (prima sul telefono l'immagine usciva stirata)
+    const w = Math.ceil(innerWidth / px), h = Math.ceil(innerHeight / px);
     this.renderer.setSize(w, h, false); if (this.rt) this.rt.dispose();
     this.rt = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
     this.qMat.uniforms.res.value.set(w, h); this.persp.aspect = w / h; this.persp.updateProjectionMatrix();
-    const s = 17; this.ortho.left = -s * w / h; this.ortho.right = s * w / h; this.ortho.top = s; this.ortho.bottom = -s; this.ortho.updateProjectionMatrix();
+    const s = 17 * tallK(w / h); this.ortho.left = -s * w / h; this.ortho.right = s * w / h; this.ortho.top = s; this.ortho.bottom = -s; this.ortho.updateProjectionMatrix();
     this.canvas.style.imageRendering = px > 1 && !st.soft ? 'pixelated' : 'auto';      // soft (PS2): ingrandita morbida come su una TV di allora
   }
   setQuality(q) { this.quality = q; if (!this.ok) return; if (this.style.hi) this.setStyle(this.key); else this.resize(); }     // nel Realistico la qualità decide anche ombre e antialias: si rifà tutto
@@ -734,7 +736,7 @@ void main(){
     this.persp.add(g); this.fp = g;
   }
   /** obiettivo della camera prospettica (gradi): cambia solo quando serve */
-  _fov(v) { if (this.fov0 == null) this.fov0 = this.persp.fov; v = v ?? this.fov0; if (this.persp.fov !== v) { this.persp.fov = v; this.persp.updateProjectionMatrix(); } }
+  _fov(v) { if (this.fov0 == null) this.fov0 = this.persp.fov; v = tallFov(v ?? this.fov0, this.persp.aspect); if (this.persp.fov !== v) { this.persp.fov = v; this.persp.updateProjectionMatrix(); } }      // v: angolo voluto sullo schermo largo (uguale a prima); in verticale si allarga
   _drawCc() {
     const c = this.fpCc, v = c && c.on ? V.ccView : null; if (!c) return; c.body.visible = !!v; if (!v) return;
     const sig = v.cells.map(x => x.value).join('|') + '#' + v.page + '/' + v.pages; if (sig === c.sig) return; c.sig = sig;

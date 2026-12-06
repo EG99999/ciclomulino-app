@@ -4,6 +4,9 @@
 // il tempo, l'avanzamento e un disegnino a pixel del passo; alla fine il risultato (tempo, errori, medaglia, record).
 import { KEY_GLYPH, TYPE_NAME, WHEEL_NAME, total, medalTimes } from './flat.js';
 
+/** col dito (v33) i tasti si chiamano come quelli a schermo: ▲ ▼ ◀ ▶ e SALTA */
+const TOUCH_GLYPH = { ArrowUp: '▲', ArrowDown: '▼', ArrowLeft: '◀', ArrowRight: '▶', Space: 'SALTA' };
+const glyph = k => (typeof document !== 'undefined' && document.body && document.body.classList.contains('touch') ? TOUCH_GLYPH : KEY_GLYPH)[k];
 const fmtS = s => (Math.round(s * 10) / 10).toFixed(1).replace('.', ',') + ' s';
 const MEDAL = { oro: ['ORO', '#ffcc33'], argento: ['ARGENTO', '#d8d8e8'], bronzo: ['BRONZO', '#d08a4a'] };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,8 +54,8 @@ export function flatUi(el) {
     /** passo attuale e i 2 dopo */
     step(c) {
       const s = c.steps[c.i]; if (!s) return;
-      drawIcon(g, s.ico); key.textContent = KEY_GLYPH[s.key]; key.className = s.key === 'Space' ? 'wide' : ''; txt.textContent = s.txt;
-      next.innerHTML = c.steps.slice(c.i + 1, c.i + 3).map(x => `<li><kbd class="${x.key === 'Space' ? 'wide' : ''}">${KEY_GLYPH[x.key]}</kbd> ${esc(x.txt)}</li>`).join('');
+      drawIcon(g, s.ico); key.textContent = glyph(s.key); key.className = s.key === 'Space' ? 'wide' : ''; txt.textContent = s.txt;
+      next.innerHTML = c.steps.slice(c.i + 1, c.i + 3).map(x => `<li><kbd class="${x.key === 'Space' ? 'wide' : ''}">${glyph(x.key)}</kbd> ${esc(x.txt)}</li>`).join('');
       bar.style.width = (c.i / c.steps.length * 100).toFixed(1) + '%';
     },
     /** tempo sempre aggiornato (penalità comprese) */

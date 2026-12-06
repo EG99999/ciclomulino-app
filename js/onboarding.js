@@ -6,7 +6,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 /** ctx: { S, save(), bikes:[{id,name}], msReady:boolean, actions:{ loginMs, simulator, testSound, setBike, setSound, startTutorial, onClose } } */
 export function runWizard(ctx) {
-  const { S, save, bikes, actions } = ctx, root = $('wizard');
+  const { S, save, bikes, actions, iosNoBt } = ctx, root = $('wizard');
   const steps = [
     () => ({
       title: 'BENVENUTO SU OPEN TRAINER',
@@ -33,8 +33,8 @@ export function runWizard(ctx) {
     }),
     () => ({
       title: 'LA TUA ATTREZZATURA',
-      body: `<p><b>Trainer</b> (Elite Suito-T) e <b>fascia/orologio per la FC</b> si collegano col Bluetooth: serve <b>Edge o Chrome</b> su PC, e il sito aperto in https (o localhost).</p>
-        <p>Dal menu in alto: ⚡ TRAINER e ♥ FC. Se l'orologio è in modalità broadcast comparirà nella lista.</p>
+      body: `${iosNoBt ? '<p><b>Su iPhone/iPad il trainer si collega solo dal PC o da Android.</b> Qui puoi giocare, guardare e creare gli allenamenti e provarli col simulatore.</p>' : `<p><b>Trainer</b> (Elite Suito-T) e <b>fascia/orologio per la FC</b> si collegano col Bluetooth: serve <b>Edge o Chrome</b> su PC o su Android, e il sito aperto in https (o localhost).</p>
+        <p>Dal menu in alto: ⚡ TRAINER e ♥ FC. Se l'orologio è in modalità broadcast comparirà nella lista.</p>`}
         <p>Vuoi solo provare? Il <b>simulatore</b> si comporta come un trainer vero: puoi vedere l'ERG, le pause e il resto senza pedalare.</p>
         <button id="wzSim">ATTIVA IL SIMULATORE</button>`,
       bind: () => { $('wzSim').onclick = () => { actions.simulator(); $('wzSim').textContent = '✓ SIMULATORE ATTIVO'; }; }

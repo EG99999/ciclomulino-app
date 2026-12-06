@@ -29,7 +29,7 @@
   <pre id="dbg" class="dbgp" hidden></pre>
 
   <div class="topbar">
-    <button class="conn off" id="btnMenu" aria-expanded="false" title="Menu (M)">☰ MENU <span class="dots" aria-hidden="true"><i id="dotTr" class="off" title="Trainer"></i><i id="dotHr" class="off" title="Frequenza cardiaca"></i></span></button>
+    <button class="padp" id="btnPadPause" hidden aria-label="Pausa">⏸</button><button class="conn off" id="btnMenu" aria-expanded="false" title="Menu (M)">☰<span class="mt"> MENU</span> <span class="dots" aria-hidden="true"><i id="dotTr" class="off" title="Trainer"></i><i id="dotHr" class="off" title="Frequenza cardiaca"></i></span></button>
   </div>
 
   <div hidden><span id="hudW"></span><span id="hudTgt"></span><span id="hudHR"></span><span id="hudCad"></span><b id="tAS">0</b></div>
@@ -38,12 +38,13 @@
     <div class="hl-grid">
       <div class="tile"><div class="l">% FTP</div><div class="v" id="tPct">0</div><div class="s" id="tFtp">FTP — W</div></div>
       <div class="tile"><div class="l">W/KG</div><div class="v" id="tWkg">—</div><div class="s" id="tWkgAvg">peso nelle impostazioni</div></div>
-      <div class="tile"><div class="l">CARICO ERG</div><div class="v" id="tL">100</div><div class="s">%</div></div>
+      <div class="tile tload"><div class="l">CARICO<span class="lerg"> ERG</span><span class="lpct"> %</span></div><div class="v" id="tL">100</div><div class="s">%</div></div>
       <div class="tile"><div class="l">PENDENZA</div><div class="v" id="tGr">0</div><div class="s" id="tDp">D+ 0 m</div></div>
     </div>
     <div class="card pgcard"><div class="l">POTENZA · ULTIMI 2'</div><canvas id="pgraph" width="240" height="76"></canvas></div>
     <div class="card nxcard"><div class="l">PROSSIMI STEP</div><div id="nextList"></div></div>
   </div>
+  <div class="hdots" id="hdots" aria-hidden="true"></div>
 
   <div class="stepbar wkp">
     <div class="wkname" id="stName">—</div>
@@ -69,9 +70,9 @@
 
   <div class="cluster">
     <div class="tile cd"><div class="l">CADENZA</div><div class="v" id="tCad">0</div><div class="s">rpm</div></div>
-    <div class="tile pw big" id="tileW"><div class="l">POTENZA ISTANTANEA</div><div class="v" id="tW">0</div><div class="s"><span id="tTgt">—</span> · media 3″ <b id="tA3">0</b></div></div>
-    <div class="tile hr"><div class="l">FREQUENZA CARDIACA</div><div class="v" id="tHR">--</div><div class="s">bpm</div></div>
-    <div class="tile sp"><div class="l">VELOCITÀ</div><div class="v" id="tKmh">0</div><div class="s" id="tKm">0.0 km</div></div>
+    <div class="tile pw big" id="tileW"><div class="l">POTENZA<span class="lf"> ISTANTANEA</span></div><div class="v" id="tW">0</div><div class="s"><span id="tTgt">—</span><span class="a3"> · media 3″ <b id="tA3">0</b></span></div></div>
+    <div class="tile hr"><div class="l"><span class="lf">FREQUENZA CARDIACA</span><span class="ls">FC</span></div><div class="v" id="tHR">--</div><div class="s">bpm</div></div>
+    <div class="tile sp" id="tileSp"><div class="l">VELOCITÀ</div><div class="v" id="tKmh">0</div><div class="s" id="tKm">0.0 km</div></div>
   </div>
 
   <div class="rbn">
@@ -80,6 +81,12 @@
     <canvas id="ribbon" width="720" height="54"></canvas>
   </div>
   <div class="goz"><button class="go" id="btnGo">▶ AVVIA</button></div>
+  <button class="go restore" id="btnRestore" hidden>▶ RIPRENDI ORA</button>
+  <div class="adj" id="adj" hidden><button id="btnPlus" aria-label="Più 5 watt">+5 W</button><button id="btnMinus" aria-label="Meno 5 watt">-5 W</button></div>
+  <div class="pad" id="pad" hidden>
+    <div class="pl"><button data-code="ArrowLeft" aria-label="Sinistra">◀</button><button data-code="ArrowRight" aria-label="Destra">▶</button></div>
+    <div class="pr"><button data-code="Space" class="jmp">SALTA</button><button data-code="ArrowDown" class="brk">▼<i>FRENA</i></button><button data-code="ArrowUp" class="ped">▲<i>PEDALA</i></button></div>
+  </div>
 
   <aside class="menu" id="menu" hidden>
     <div class="mhdr"><span>OPEN TRAINER</span><span>🚲 <b id="bikeName">—</b></span><span><b id="clock">—</b></span></div>
@@ -99,7 +106,7 @@
     </div>
     <div class="ctrl">
       <h3>SEDUTA</h3>
-      <div class="rowb"><button id="btnSkip">⏭ SALTA STEP</button><button id="btnEnd">⏹ TERMINA</button><button id="btnReset">↺ RESET</button></div>
+      <div class="rowb"><button id="btnBack">◀ STEP PRIMA</button><button id="btnSkip">⏭ SALTA STEP</button><button id="btnEnd">⏹ TERMINA</button><button id="btnReset">↺ RESET</button></div>
       <h3>DISPOSITIVI E SCHERMO</h3>
       <div class="rowb"><button class="conn off" id="btnSim">🧪 SIMULATORE</button><button id="btnKeys">⌨ MODALITÀ TASTIERA</button><button id="btnFull">⛶ SCHERMO INTERO</button></div>
       <h3>AIUTO</h3>

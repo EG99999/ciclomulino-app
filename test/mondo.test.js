@@ -92,3 +92,12 @@ test('senza piano (gioco con la tastiera) restano i 4 ambienti a giro ogni 900 m
   V.theme = 'hills'; assert.equal(G.envD(50), 'hills'); V.theme = 'auto';
   assert.deepEqual(Object.values(G.ENV_NAME), ['PIANURA', 'FRANCIACORTA', 'PREALPI', 'PAESE']);
 });
+
+test('strada del workout appena azzerata: ambiente e pendenza dietro la partenza (−400 m) senza errori, come la prima cella', () => {
+  const p = plan.sessions[0]; G.setRoute(null); V.theme = 'auto'; V.dist = 0; V.prog = 0; V.running = false; V.speed = 0;
+  G.setWorkoutTerrain(false); G.setWorkoutTerrain(true); G.setProfile(p, plan.ftp, speedFor);
+  assert.equal(G.wkState().segs.length, 0, 'appena azzerata');
+  const e = G.wkEnv(-400), g = G.wkGrade(-400);          // 6 dic 2026: prima qui «Cannot read properties of undefined (reading 'env')» e il disegno saltava per secondi
+  assert.equal(e, G.wkEnv(0)); assert.equal(g, G.wkGrade(-160)); assert.ok(Number.isFinite(g));
+  G.setWorkoutTerrain(false);
+});

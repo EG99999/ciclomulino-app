@@ -7,10 +7,17 @@ export const MS_CLIENT_ID = '946102aa-63b4-4285-8700-8b6a231c73b0';
 // Dove sta il codice sorgente (l'AGPL chiede di offrirlo a chi usa il sito): chi pubblica una copia modificata mette qui il proprio repository.
 export const REPO_URL = 'https://github.com/EG99999/ciclomulino-app';
 // Versione della build: finisce nella prima riga del log di debug, così so sempre con quale codice è stato registrato.
-export const BUILD = '2026-12-06 gradoni-1';
+export const BUILD = '2026-12-06 telefono-1';
 // Numero di versione per Elia (dal 4 dic 2026 si tiene traccia degli aggiornamenti): uguale al numero della cache in sw.js. In cima la più recente.
-export const VERSION = 32;
+export const VERSION = 33;
 export const NOVITA = [
+  { v: 33, data: '2026-12-06', voci: [
+    'Telefono e tablet: in pedalata numeri grandi per potenza, cadenza, FC, tempo e obiettivo dello step; gli altri in una striscia da scorrere col dito. Funziona in verticale e in orizzontale',
+    'Gioco senza tastiera: tasti a schermo per pedalare, frenare, sterzare, saltare e mettere in pausa (anche con due dita insieme)',
+    'Tasti che compaiono solo quando servono: RIPRENDI ORA durante lo stacco, -5 W / +5 W nella pedalata libera e nel tratto da 20 minuti del test FTP, ◀ STEP PRIMA nel menu accanto a SALTA STEP (anche col mouse sul PC)',
+    'iPhone e iPad: niente trainer e fascia cardio (il trainer si collega solo dal PC o da Android); allenamenti e pedalata libera vanno col simulatore',
+    'Grafica «Automatica» su telefono e tablet: parte media e scende da sola se il telefono rallenta. Sul PC resta la scelta di prima',
+    'Sul telefono dritto la visuale 3D è più alta e negli stili a pixel l’immagine non è più stirata; corretto un errore della v32 nella strada dell’allenamento dietro il punto di partenza'] },
   { v: 32, data: '2026-12-06', voci: [
     'Mattoncini: colline e montagne a gradoni veri, uno scalino alto un mattoncino (1,2 m) coi giunti scuri sul muretto; vicino alla strada resta una fascia piana e la strada è liscia come prima',
     'Case, chiesa e cascine poggiano sul gradone più basso sotto di loro: mai sospese sopra uno scalino. Filari, recinti, rotoballe, sassi e animali non stanno mai a cavallo di uno scalino',

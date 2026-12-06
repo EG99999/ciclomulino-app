@@ -132,3 +132,34 @@ body[data-screen=tut] #scr { display: none; }
 .ver .lnk { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .novita { margin: 4px 0 14px 18px; line-height: 1.45; }
 .novita li { margin: 3px 0; }
+
+/* ---- telefono e tablet (v33, scelte di Elia del 6 dic 2026) ----
+   In fondo al file apposta: le regole qui sopra «14 nov» rimettevano due colonne anche sotto i 760 px.
+   Sul telefono scorre una sola cosa (la pagina, #scr), il tasto per andare avanti resta in basso e le schede delle impostazioni stanno in una riga che scorre di lato. */
+.panel { max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); }       /* Android: 100vh è lo schermo intero anche con la barra dell'indirizzo, il pannello finiva sotto */
+@media (max-width: 760px) {
+  #scr { place-items: start center; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }      /* sotto niente margine: ci sta il tasto per andare avanti, attaccato al bordo */
+  body[data-screen=home] #scr { place-items: center; }
+  .panel { padding: 12px; gap: 12px; max-height: none; overflow: visible; }
+  .split, .split.set, .split2, .split3 { grid-template-columns: 1fr; }
+  .kinds { grid-template-columns: 1fr 1fr; }
+  .kind { grid-template-columns: 26px 1fr; padding: 8px; min-height: 56px; } .kind span { font-size: 18px; } .kind b { font-size: 8px; } .kind i { display: none; }
+  .detail, .pane { min-height: 0; padding: 10px; }
+  .wlist { grid-template-columns: 1fr; }
+  .nav { position: sticky; bottom: 0; z-index: 2; margin: 0 -12px -12px; padding: 10px 12px max(10px, env(safe-area-inset-bottom)); background: rgba(20,16,44,.97); border-top: 3px solid #3d3590; }
+  .nav span { display: none; } .nav .mc { flex: 1 1 auto; font-size: 9px; padding: 10px; } .nav .mc.go { flex-grow: 3; }
+  .tabs { display: flex; overflow-x: auto; overscroll-behavior-x: contain; gap: 6px; position: sticky; top: 0; z-index: 2; margin: 0 -12px; padding: 8px 12px; background: rgba(20,16,44,.97); scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; }
+  .mc.big { padding: 16px 30px; min-width: 0; width: min(70vw, 320px); }
+  .homeSub { flex-wrap: wrap; justify-content: center; }
+  .stats3 { grid-template-columns: 1fr 1fr 1fr; gap: 6px; } .stats3 .t { padding: 8px 4px; } .stats3 b { font-size: 11px; }
+  .step .nm { width: 100%; }
+  .steps { max-height: none; }
+}
+/* dita al posto del mouse: bersagli di almeno 44 px */
+@media (pointer: coarse) {
+  .mc, .mc.small, .mc.xs { min-height: 44px; }
+  .f input[type=text], .f input[type=number], .f select, .step select, .step input[type=text], .step input[type=number] { min-height: 44px; }
+  .ver .lnk, .ver a { display: inline-block; padding: 12px 4px; }
+}

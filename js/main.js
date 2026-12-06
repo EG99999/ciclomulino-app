@@ -15,7 +15,7 @@ import { Coach } from './coach.js';
 import * as Au from './audio.js';
 import * as G from './scene.js';
 import { Route, routeFromFile } from './route.js';
-import { loadSettings, saveSettings, sanitizeSettings, settingsPayload, migrateSettings } from './settings.js';
+import { loadSettings, saveSettings, sanitizeSettings, settingsPayload, migrateSettings, migrateQuality } from './settings.js';
 import { StateSync, MOD_KEY } from './sync.js';
 import { OneDrive, CloudSync } from './onedrive.js';
 import { MS_CLIENT_ID, BUILD } from './config.js';
@@ -29,6 +29,8 @@ import { toBlocks } from './creator.js';
 import { World3D } from './world3d.js';
 import { FLAT, rollFlat, sealed, pickWheel, newChange, press, total, medal, addRecord, cleanRecords } from './flat.js';
 import { flatUi } from './flatui.js';
+import { COMPACT_MQ, isIOS, bindPad, bindStrip, mover } from './touch.js';
+import { autoQ, autoQWarm, autoQTick } from './autoq.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -43,6 +45,7 @@ const store = {
 const shim = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
 const S = loadSettings(shim);
 if (migrateSettings(S)) saveSettings(shim, S);      // v27: una volta sola lo stile Realistico (prima di syncSig: non conta come modifica da caricare su OneDrive)
+if (migrateQuality(S, matchMedia('(pointer: coarse)').matches)) saveSettings(shim, S);      // v33: su telefono e tablet la qualità parte «Automatica», una volta sola (resta di questo dispositivo)
 let syncSig = JSON.stringify(settingsPayload(S)), syncTimer = 0, syncBusy = false;
 /** salva le impostazioni; se è cambiato qualcosa che si sincronizza, segna l'ora della modifica e programma la sincronizzazione con OneDrive */
 const saveS = () => {
@@ -312,14 +315,15 @@ async function startKeys() {
   A.mode = 'keys'; A.keyPower = 0; G.V.auto = false;
   setSession(newSession(r.sessions[0], A.ftp, { noErg: true }), r.sessions[0]); A.session.start(); keepAwake(true);
   G.V.dist = A.startDist; G.clearStart(A.startDist); G.V.lat = G.V.latT = G.V.rest; gameNew();
-  $('keyhelp').hidden = false; $('menu').hidden = true; $('btnKeys').classList.add('sel'); $('btnKeys').textContent = '⌨ ESCI DAL GIOCO';
-  showCoach('Modalità gioco: ↑ pedala, ← → sterza, SPAZIO salta. Hai 3 vite: schiva auto, ciclisti e lavori. Nelle buche (e a volte a caso) si fora: cambia la gomma coi tasti a schermo, più in fretta che puoi!', 'info');
+  $('keyhelp').hidden = !!A.touch; $('menu').hidden = true; $('btnKeys').classList.add('sel'); $('btnKeys').textContent = '⌨ ESCI DAL GIOCO'; hudLayout();
+  showCoach(A.touch ? 'Modalità gioco: tieni premuto ▲ per pedalare, ◀ ▶ per sterzare, SALTA per saltare. Hai 3 vite: schiva auto, ciclisti e lavori. Nelle buche (e a volte a caso) si fora: cambia la gomma coi tasti che ti dice il riquadro, più in fretta che puoi!'
+    : 'Modalità gioco: ↑ pedala, ← → sterza, SPAZIO salta. Hai 3 vite: schiva auto, ciclisti e lavori. Nelle buche (e a volte a caso) si fora: cambia la gomma coi tasti a schermo, più in fretta che puoi!', 'info');
   return true;
 }
 function stopKeys(silent) {
   flatReset(); A.mode = 'plan'; G.V.auto = true; G.V.latT = G.V.rest; G.V.inv = 0; A.game = null; $('lives').hidden = true; $('gameover').hidden = true; if (A.trainer && A.trainer.kind === 'sim') { A.trainer.manual = null; A.trainer.pedaling = true; A.trainer.cadBase = +$('rCad').value || 88; }
   keepAwake(false);
-  $('keyhelp').hidden = true; $('btnKeys').classList.remove('sel'); $('btnKeys').textContent = '⌨ MODALITÀ TASTIERA';
+  $('keyhelp').hidden = true; $('btnKeys').classList.remove('sel'); $('btnKeys').textContent = '⌨ MODALITÀ TASTIERA'; hudLayout();
   if (silent) return;
   if (A.plan && A.sessIdx >= 0) selectSession(A.sessIdx, true); else A.session = null;
   scr && scr.show('home');
@@ -512,7 +516,7 @@ $('btnCam').onclick = () => { G.V.cam = G.V.cam === 'third' ? 'first' : 'third';
 $('btnTrainer').onclick = connectTrainer; $('btnHr').onclick = connectHr; $('btnSim').onclick = toggleSim; $('btnKeys').onclick = startKeys; $('btnSound').onclick = toggleSound;
 $('goAgain').onclick = gameAgain; $('goExit').onclick = () => { $('gameover').hidden = true; if (A.mode === 'keys') stopKeys(); };
 $('btnPauseMenu').onclick = () => { toggleGo(); menuOpen(false); };
-$('btnGo').onclick = toggleGo; $('btnSkip').onclick = () => A.session && A.session.skip();
+$('btnGo').onclick = toggleGo; $('btnSkip').onclick = () => A.session && A.session.skip(); $('btnBack').onclick = () => A.session && A.session.back();
 $('btnEnd').onclick = endSession; $('btnReset').onclick = resetSession; $('btnExit').onclick = () => exitApp();
 const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 /** ESCI (richiesta di Elia del 4 dic 2026): chiude la seduta in corso salvando il .FIT, scollega trainer e FC e chiude la finestra dell'app */
@@ -557,7 +561,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyI' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { dbgPanelToggle(); return; }
   if (e.code === 'KeyF' && A.screen !== 'ride') { $('btnFull').click(); return; }
   if (A.screen !== 'ride') return;
-  if ((A.mode === 'test' || A.mode === 'free') && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { e.preventDefault(); const d = e.code === 'ArrowUp' ? 5 : -5; if (A.mode === 'test') { if (A.session.adjust(d)) toast('Carico ' + (A.session.bias >= 0 ? '+' : '') + A.session.bias + ' W'); } else { A.freeTarget = Math.max(30, A.freeTarget + d); toast('Carico fisso ' + A.freeTarget + ' W'); } return; }
+  if ((A.mode === 'test' || A.mode === 'free') && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) { e.preventDefault(); adjustLoad(e.code === 'ArrowUp' ? 5 : -5); return; }
   if (A.mode === 'keys') {
     if (flatKey(e)) return;                                         // foratura: frecce e SPAZIO servono al cambio gomma
     if (GAMEKEYS.includes(e.code)) { e.preventDefault(); A.keys.add(e.code); return; }
@@ -578,7 +582,51 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => A.keys.delete(e.code));
-addEventListener('blur', () => A.keys.clear());
+addEventListener('blur', () => { A.keys.clear(); padKeys.releaseAll(); });
+
+/* ---------- telefono e tablet (v33, scelte di Elia del 6 dic 2026) ----------
+   Tasti a schermo del gioco (gli stessi codici della tastiera: frecce, SPAZIO), ±5 W nel test FTP e nella pedalata libera, RIPRENDI ORA
+   durante lo stacco (come Invio), numeri da scorrere sullo schermo piccolo, iPhone/iPad senza trainer né FC (si spiega perché). */
+const IOS_NOBT = isIOS() && !navigator.bluetooth;
+const mqCompact = matchMedia(COMPACT_MQ);
+A.touch = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', A.touch); document.body.classList.toggle('nobt', IOS_NOBT);
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !A.touch) { A.touch = true; document.body.classList.add('touch'); hudLayout(); } }, { capture: true, passive: true });   // un tablet col mouse collegato: i tasti compaiono al primo tocco
+if (!document.documentElement.requestFullscreen) $('btnFull').hidden = true;      // iPhone: lo schermo intero arriva solo installando l'app sulla schermata Home
+/** ±5 W: test FTP (spostamento del carico) e pedalata libera (carico fisso) */
+function adjustLoad(d) {
+  const s = A.session; if (!s) return;
+  if (A.mode === 'test') { if (s.adjust(d)) toast('Carico ' + (s.bias >= 0 ? '+' : '') + s.bias + ' W'); }
+  else if (A.mode === 'free') { A.freeTarget = Math.max(30, A.freeTarget + d); toast('Carico fisso ' + A.freeTarget + ' W'); }
+}
+$('btnPlus').onclick = () => adjustLoad(5); $('btnMinus').onclick = () => adjustLoad(-5);
+$('btnRestore').onclick = () => { const s = A.session; if (s && s.erg.released) s.restoreErg(); };
+$('btnPadPause').onclick = () => { if (A.mode === 'keys' && A.session && !(A.game && A.game.over)) A.session.togglePause(); };
+/** tasti a schermo del gioco: come la tastiera (foratura compresa) */
+const padKeys = bindPad($('pad'), {
+  down: code => {
+    if (A.mode !== 'keys' || A.screen !== 'ride') return; Au.unlock();
+    if (flatKey({ code, repeat: false, preventDefault() { /* niente da fermare */ } })) return;
+    if (GAMEKEYS.includes(code)) A.keys.add(code); else if (code === 'Space') G.jump();
+  },
+  up: code => A.keys.delete(code)
+});
+const moveSide = mover(document.querySelector('.side')), moveSp = mover($('tileSp')), hudStrip = document.querySelector('.hudl'), stripDots = bindStrip(hudStrip, $('hdots'));
+/** disposizione dei riquadri: sullo schermo piccolo altimetria e mappa diventano una pagina della striscia da scorrere, e negli allenamenti
+ *  anche la velocità (nel gioco resta fra i numeri grandi: scelta di Elia). Sul PC tutto torna al suo posto. */
+let hudWkB = '';      // ultimo fondo e lato sinistro misurati del riquadro del tempo (telefono)
+function hudLayout() {
+  const c = mqCompact.matches, keys = A.mode === 'keys', b = document.body, padOn = !!A.touch && keys && A.screen === 'ride';
+  b.classList.toggle('compact', c); if (b.dataset.mode !== A.mode) b.dataset.mode = A.mode;
+  moveSide(c ? hudStrip : null); moveSp(c && !keys ? document.querySelector('.hl-grid') : null);
+  if ($('pad').hidden === padOn) { $('pad').hidden = !padOn; $('btnPadPause').hidden = !padOn; if (!padOn) { padKeys.releaseAll(); A.keys.clear(); } }
+  b.classList.toggle('padon', padOn);
+  const wk = c && A.screen === 'ride' ? document.querySelector('.wkp') : null, wr = wk && wk.getClientRects().length ? wk.getBoundingClientRect() : null;      // telefono: il coach sta sotto (verticale) o accanto (orizzontale) al riquadro del tempo
+  const wkB = wr ? Math.round(wr.bottom) + ',' + Math.round(wr.left) : '';
+  if (wkB !== hudWkB) { hudWkB = wkB; for (const [k, v] of [['--wkpB', wr && wr.bottom], ['--wkpL', wr && wr.left]]) { if (wr) b.style.setProperty(k, Math.round(v) + 'px'); else b.style.removeProperty(k); } }
+  stripDots();
+}
+mqCompact.addEventListener('change', hudLayout);
 addEventListener('pointerdown', () => Au.unlock(), { once: true });
 addEventListener('beforeunload', e => { saveRun(); const s = A.session; if (s && s.started && !s.done) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveRun(); });
@@ -615,7 +663,7 @@ function handleEvents(s) {
       case 'pause': if (e.reason === 'auto') Au.blip(); logEv(e.reason === 'trainer' ? 'Pausa automatica (trainer)' : e.reason === 'auto' ? 'Pausa automatica (fermo)' : 'Pausa manuale'); break;
       case 'resume': if (e.reason === 'auto') Au.restoreBeep(); else if (e.reason === 'attesa') Au.beep(880, 0.2); logEv(e.reason === 'auto' ? 'ERG riattivato' : e.reason === 'attesa' ? 'Si parte' : 'Ripresa'); break;
       case 'release': G.gesture('shake'); Au.reduceBeep(); logEv('ERG staccato: ' + ERG_CFG.releaseW + ' W, la seduta continua'); break;
-      case 'unrelease': Au.restoreBeep(); logEv('ERG di nuovo al carico dello step' + (e.manual ? ' (Invio)' : '')); break;
+      case 'unrelease': Au.restoreBeep(); logEv('ERG di nuovo al carico dello step' + (e.manual ? ' (a mano)' : '')); break;
       case 'finish': G.gesture('cheer'); Au.finishBeep(); Au.cheer(); logEv(e.reason === 'stopped' ? 'Seduta terminata' : 'Seduta completata'); showDone(); break;
     }
   }
@@ -683,6 +731,7 @@ $('cc').onclick = ccNext;
 
 function ui() {
   const s = A.session, tr = A.trainer;
+  hudLayout();
   const d = new Date(); ccUpdate(A.screen === 'ride' ? s : null);
   $('clock').textContent = d.toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit' }).toUpperCase() + ' ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   $('tFtp').textContent = 'FTP ' + A.ftp + ' W';
@@ -690,7 +739,7 @@ function ui() {
   const dc = e => e.classList.contains('on') ? 'on' : e.classList.contains('scan') ? 'scan' : 'off'; $('dotTr').className = dc($('btnTrainer')); $('dotHr').className = dc($('btnHr'));      // i due pallini sul pulsante menu: trainer e FC
   const b = $('banner'); b.className = 'banner'; let m = '';
   if (!s) { m = 'CARICA piano-app.json'; }
-  else if (!connected && !(s.paused && s.pauseReason === 'trainer')) { m = 'COLLEGA IL TRAINER O ATTIVA IL SIMULATORE'; b.classList.add('red'); }
+  else if (!connected && !(s.paused && s.pauseReason === 'trainer')) { m = IOS_NOBT ? 'ATTIVA IL SIMULATORE (MENU)' : 'COLLEGA IL TRAINER O ATTIVA IL SIMULATORE'; b.classList.add('red'); }
   else if (s.done) m = '';
   else if (!s.started) m = 'PRONTO · PREMI AVVIA';
   else if (s.paused) {
@@ -699,10 +748,13 @@ function ui() {
     else if (s.pauseReason === 'auto') m = s.needW ? 'FERMO · PEDALA LIBERO · TIENI ' + s.needW + ' W PER ' + s.cfg.resumeHoldSec + ' s PER RIATTIVARE L\'ERG' : 'FERMO · PAUSA AUTOMATICA · RIPARTI A PEDALARE';
     else m = 'PAUSA · CARICO MINIMO';
   }
-  else if (s.erg.released && A.mode !== 'keys') { m = 'ERG STACCATO · ' + ERG_CFG.releaseW + ' W · LA SEDUTA CONTINUA · PER RIPRENDERE SOPRA ' + ERG_CFG.restoreRpm + ' RPM PER ' + ERG_CFG.restoreSec + ' s (O INVIO)'; b.classList.add('red'); }
+  else if (s.erg.released && A.mode !== 'keys') { m = 'ERG STACCATO · ' + ERG_CFG.releaseW + ' W · LA SEDUTA CONTINUA · PER RIPRENDERE SOPRA ' + ERG_CFG.restoreRpm + ' RPM PER ' + ERG_CFG.restoreSec + ' s (O ' + (A.touch ? 'RIPRENDI ORA' : 'INVIO') + ')'; b.classList.add('red'); }
   else if (s.erg.reduced && A.mode !== 'keys') { m = 'CARICO RIDOTTO 50% · PEDALA >' + ERG_CFG.highRpm + ' RPM PER RIPRENDERE'; b.classList.add('red'); }
   else if (s.rampT < ERG_CFG.stepRampSec && s.idx > 0 && A.mode !== 'keys') { m = 'TRANSIZIONE…'; b.classList.add('grn'); }
   b.hidden = !m; b.textContent = m;
+  const live = A.screen === 'ride' && s && s.started && !s.done;
+  $('btnRestore').hidden = !(live && !s.paused && s.erg.released && A.mode !== 'keys');
+  $('adj').hidden = !(live && (A.mode === 'free' || (A.mode === 'test' && !!(s.step && s.step.adjust))));      // nel test FTP solo nel tratto da 20' (altrove ±5 W non fa niente)
   $('fps').textContent = 'FPS ' + A.fps + ' · disegno ' + A.drawMs.toFixed(1) + ' ms';
   if (!s) { $('btnGo').textContent = '▶ AVVIA'; $('btnGo').disabled = true; $('btnGo').parentElement.hidden = true; return; }
   $('btnGo').disabled = s.done || A.mode === 'keys';
@@ -714,7 +766,7 @@ function ui() {
   const zc = zoneCol(w / A.ftp * 100); $('tileW').style.borderColor = zc; $('tW').style.color = zc;
   const lowFactor = keys ? '' : s.erg.R > 0.01 && !s.paused ? ' → ' + s.targetW : s.erg.L < 0.99 ? ' ×' + Math.round(s.erg.L * 100) + '%' : '';
   const tg = keys ? 'GIOCO' : A.mode === 'free' ? 'LIBERA' : st.lo + (st.hi !== st.lo ? '-' + st.hi : '');
-  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? 'tastiera' : A.mode === 'free' ? 'libera' : tg + ' W' + (s.erg.R > 0.01 && !s.paused ? ' → ' + s.targetW + ' W' : '');
+  $('hudTgt').textContent = tg + lowFactor; $('tTgt').textContent = keys ? (A.touch ? 'tasti' : 'tastiera') : A.mode === 'free' ? 'libera' : tg + ' W' + (s.erg.R > 0.01 && !s.paused ? ' → ' + s.targetW + ' W' : '');
   $('tA3').textContent = Math.round(s.avg3); $('tAS').textContent = Math.round(s.avgStep);
   const cad = Math.round(A.inp.cad); $('tCad').textContent = cad; $('hudCad').textContent = cad || '--';
   const hr = A.inp.hr ? Math.round(A.inp.hr) : '--'; $('tHR').textContent = hr; $('hudHR').textContent = hr;
@@ -724,7 +776,8 @@ function ui() {
   $('tGr').textContent = s.grade.toFixed(1) + '%'; $('tDp').textContent = 'D+ ' + Math.round(A.gain) + ' m';
   $('tL').textContent = open ? '—' : Math.round(s.erg.L * 100);
   $('stName').textContent = s.done ? 'FINE' : G.typeLbl[st.t] + ' · ' + st.n.toUpperCase();
-  $('stT').textContent = open ? fmt(s.t) : st.d != null ? fmt(st.d - s.stepT) + ' / ' + fmt(st.d) : Math.max(0, Math.round(st.dist - s.stepDist)) + ' m / ' + st.dist + ' m';
+  { const e = $('stT'), t = open ? fmt(s.t) : st.d != null ? fmt(st.d - s.stepT) + ' / ' + fmt(st.d) : Math.max(0, Math.round(st.dist - s.stepDist)) + ' m / ' + st.dist + ' m';
+    e.textContent = t; const n = String(Math.max(11, t.length)); if (e.style.getPropertyValue('--n') !== n) e.style.setProperty('--n', n); }      // --n: quanti caratteri, il telefono rimpicciolisce il tempo per farlo stare nel riquadro
   $('stBar').style.width = (keys ? 0 : s.stepFrac() * 100) + '%';
   $('serie').textContent = st.reps ? (st.reps - st.rep) + ' (su ' + st.reps + ')' : '—';
   $('blocchi').textContent = keys ? '—' : s.blocksLeft + ' (su ' + s.plan.blocks + ')';
@@ -735,7 +788,7 @@ function ui() {
   $('geo').textContent = (s.dist / 1000).toFixed(1) + ' km · ' + s.grade.toFixed(1) + '%';
   $('btnGo').textContent = !s.started ? '▶ AVVIA' : s.paused ? (s.pauseReason === 'attesa' ? '▶ PARTI ORA' : '▶ RIPRENDI') : '⏸ PAUSA';
   $('btnGo').className = s.started && !s.paused ? 'stop' : 'go';
-  $('btnGo').parentElement.hidden = (s.started && !s.paused && !s.done) || A.mode === 'keys';      // AVVIA / RIPRENDI compare al centro solo quando si è fermi
+  $('btnGo').parentElement.hidden = (s.started && !s.paused && !s.done) || A.mode === 'keys';      // AVVIA / RIPRENDI compare solo quando si è fermi (al centro sul PC)
   $('btnPauseMenu').textContent = !s.started ? '▶ AVVIA' : s.paused ? '▶ RIPRENDI' : '⏸ PAUSA'; $('btnPauseMenu').disabled = s.done || A.mode === 'keys';
   // tempo rimasto, serie e fine serie (blocco)
   $('tRem').textContent = open ? '∞' : fmt(Math.max(0, s.totalEst - s.t));
@@ -744,7 +797,7 @@ function ui() {
     $('serieNow').textContent = !open && st.reps ? st.rep + '/' + st.reps : '—'; }
   // prossimi step (come l'elenco allenamento di Zwift)
   const nx = keys ? [] : s.steps.slice(s.idx + 1, s.idx + 4);
-  $('nextList').innerHTML = nx.length ? nx.map(x => `<div><i style="background:${zoneCol(x.mid / A.ftp * 100)}"></i><span>${esc(x.n)}</span><b>${x.d != null ? fmt(x.d) : x.dist + ' m'}</b><em>${x.lo}${x.hi !== x.lo ? '-' + x.hi : ''} W</em></div>`).join('') : '<div class="mute">' + (keys ? 'Schiva le buche con SPAZIO' : 'Ultimo step') + '</div>';
+  $('nextList').innerHTML = nx.length ? nx.map(x => `<div><i style="background:${zoneCol(x.mid / A.ftp * 100)}"></i><span>${esc(x.n)}</span><b>${x.d != null ? fmt(x.d) : x.dist + ' m'}</b><em>${x.lo}${x.hi !== x.lo ? '-' + x.hi : ''} W</em></div>`).join('') : '<div class="mute">' + (keys ? (A.touch ? 'Buche e lavori: tocca SALTA' : 'Schiva le buche con SPAZIO') : 'Ultimo step') + '</div>';
   drawRibbon(s); drawPowerGraph(s);
 }
 
@@ -826,7 +879,7 @@ function frameBody(now) {
   const t0 = performance.now();
   try { G.drawScene(); G.drawSide(); } catch (e) { if (!A.drawErr) { A.drawErr = e; onErr('grafica: ' + e.message + ' @ ' + String(e.stack || '').split(/\r?\n/).slice(1, 3).join(' <- ').replace(/https?:\/\/[^/]+/g, '')); } }
   msAcc += performance.now() - t0; msN++;
-  fpsN++; fpsT += real; if (fpsT >= 1) { A.fps = Math.round(fpsN / fpsT); A.drawMs = msAcc / Math.max(1, msN); fpsN = 0; fpsT = 0; msAcc = 0; msN = 0; }
+  fpsN++; fpsT += real; if (fpsT >= 1) { A.fps = Math.round(fpsN / fpsT); A.drawMs = msAcc / Math.max(1, msN); fpsN = 0; fpsT = 0; msAcc = 0; msN = 0; autoQuality(); }
   uiAcc += real; if (uiAcc > 0.1) { uiAcc = 0; ui(); }
   if (S.showFps) $('fpsBadge').textContent = 'FPS ' + A.fps + ' · ' + A.drawMs.toFixed(1) + ' ms';
 }
@@ -888,7 +941,7 @@ function dbgPanel() {
     L.push(`ERG ${s.targetW} W = base ${Math.round(s.base)} × ${s.erg.L.toFixed(2)}${s.erg.reduced ? ' RIDOTTO' : ''} · cadenza bassa ${s.erg.lowT.toFixed(1)} s / alta ${s.erg.highT.toFixed(1)} s`,
       `SEDUTA ${fmt(s.t)} · step ${s.idx + 1}/${s.steps.length} · ${s.paused ? 'PAUSA (' + s.pauseReason + ')' : s.done ? 'FINITA' : s.started ? 'in corso' : 'pronta'}`);
   }
-  L.push(`APP ${A.fps} fps · disegno ${A.drawMs.toFixed(1)} ms · ${S.style} q${S.quality}${w3 && w3.ok ? '' : ' · 2D'}`, `GPU ${w3 && w3.gpu || '?'}${w3 && w3.ok && w3.style && w3.style.hi && w3.rtInfo ? ' · ' + w3.rtInfo + (w3.shadows ? ' · ombre' : '') : ''}`, 'B = segna un punto · I = chiudi');
+  L.push(`APP ${A.fps} fps · disegno ${A.drawMs.toFixed(1)} ms · ${S.style} q${S.quality || 'auto' + AQ.level}${w3 && w3.ok ? '' : ' · 2D'}`, `GPU ${w3 && w3.gpu || '?'}${w3 && w3.ok && w3.style && w3.style.hi && w3.rtInfo ? ' · ' + w3.rtInfo + (w3.shadows ? ' · ombre' : '') : ''}`, 'B = segna un punto · I = chiudi');
   $('dbg').textContent = L.join('\n');
 }
 /** una riga di stato al secondo: tutto ciò che entra (watt, cadenza, FC, velocità), cosa decide l'ERG e cosa esce (watt richiesti, comandi) */
@@ -1000,7 +1053,7 @@ async function cloudStart() {
 function folderUi() {
   const st = $('folderStatus'); if (!st) return;
   const sup = folderSupported(), on = !!A.folderSync, has = !!A.folderHandle;
-  st.textContent = !sup ? 'Il tuo browser non permette di scegliere una cartella: usa Edge o Chrome.' : on ? '✓ Cartella collegata: «' + A.folderHandle.name + '»' : has ? 'Cartella «' + A.folderHandle.name + '» da riautorizzare (basta un click).' : 'Nessuna cartella scelta. Scegli «Open Trainer» dentro il tuo OneDrive.';
+  st.textContent = !sup ? (A.touch ? 'Su telefono e tablet non si sceglie una cartella: collega OneDrive con «ACCEDI CON MICROSOFT» qui sotto, oppure scarica il .FIT a fine seduta.' : 'Il tuo browser non permette di scegliere una cartella: usa Edge o Chrome.') : on ? '✓ Cartella collegata: «' + A.folderHandle.name + '»' : has ? 'Cartella «' + A.folderHandle.name + '» da riautorizzare (basta un click).' : 'Nessuna cartella scelta. Scegli «Open Trainer» dentro il tuo OneDrive.';
   $('btnFolderPick').hidden = !sup || on || has; $('btnFolderRe').hidden = !(has && !on); $('btnFolderSync').hidden = !on; $('btnFolderOff').hidden = !has && !on;
 }
 async function folderAttach(h, ask) {
@@ -1031,12 +1084,20 @@ function deleteWorkout(id) {
 
 /* ---------- impostazioni applicate al gioco ---------- */
 let w3 = null, styleApplied = '', qualityApplied = 0;
+/* qualità «Automatica» (S.quality 0, v33): parte Media e scende da sola a Veloce se il gioco rallenta (js/autoq.js) */
+const AQ = autoQ(), qEff = () => S.quality || AQ.level;
+function autoQuality() {
+  if (S.quality) return; const was = AQ.level;
+  if (autoQTick(AQ, A.fps, A.screen === 'ride' && document.visibilityState === 'visible') === was) return;
+  D.log('autoq', { level: AQ.level, fps: A.fps }); logEv('Grafica automatica: qualità ' + (AQ.level === 1 ? 'Veloce' : 'Media') + ' (' + A.fps + ' fps)');
+  G.setQuality(qEff()); applyStyle();
+}
 /** stile grafico: 3D (WebGL) oppure Pixel 2D; se il 3D non è disponibile ripiega sul 2D */
 function applyStyle() {
   if (!w3) return; const want = ['voxel', 'ps1', 'iso', 'hd2d', 'real', 'ps2', 'brick'].includes(S.style) ? S.style : 'voxel', use3d = w3.ok;
   if (!w3.ok && !A.no3dNote) { A.no3dNote = true; toast('Il 3D non è disponibile in questo browser: uso il Pixel 2D'); }
   document.body.classList.toggle('brick', use3d && want === 'brick');      // Mattoncini: riquadri a mattoncini in pedalata (css/game.css)
-  if (use3d) { if (styleApplied !== want) { w3.setStyle(want); styleApplied = want; } if (qualityApplied !== S.quality) { w3.setQuality(S.quality); qualityApplied = S.quality; } w3.setOn(true); $('scene').hidden = true; }
+  if (use3d) { if (styleApplied !== want) { w3.setStyle(want); styleApplied = want; autoQWarm(AQ); } const q = qEff(); if (qualityApplied !== q) { w3.setQuality(q); qualityApplied = q; } w3.setOn(true); $('scene').hidden = true; }
   else { w3.setOn(false); $('scene').hidden = false; styleApplied = ''; }
 }
 function applySettings() {
@@ -1046,7 +1107,7 @@ function applySettings() {
   if ((V.traffic !== S.traffic || V.hazards !== S.hazards) && w3 && w3.ok) w3.clearWorld();
   V.traffic = S.traffic; V.hazards = S.hazards; V.gestures = S.gestures;
   Au.setOn(S.sound); Au.setVolume(S.vol); Au.AUDIO.ambient = S.ambient; $('vol').value = S.vol; $('btnSound').textContent = S.sound ? '🔊 SUONI: ON' : '🔇 SUONI: OFF';
-  G.setQuality(S.quality); applyStyle(); if (A.session) A.session.cfg.autoPauseSec = autoPauseFor(A.session.cfg.noErg);
+  G.setQuality(qEff()); applyStyle(); if (A.session) A.session.cfg.autoPauseSec = autoPauseFor(A.session.cfg.noErg);
   $('fpsBadge').hidden = !S.showFps;
   try { dbgSync(); } catch (e) { console.error('debug: ' + e.message); }          // il debug non deve mai fermare l'app
 }
@@ -1069,7 +1130,7 @@ async function launch(kind) {
     setSession(newSession(p, A.ftp, { noErg: true }), p); syncTrainerFtp();
   }
   A.session.start(); keepAwake(true); G.V.dist = A.startDist; G.clearStart(A.startDist); G.V.lat = G.V.latT = G.V.rest; scr.show('ride'); applySettings();
-  showCoach(A.mode === 'test' ? (kind === 'ramp' ? 'Ramp test: pedala fino al limite, io alzo il carico ogni minuto.' : 'Test 20 minuti: ↑/↓ cambiano i watt di 5.') : A.mode === 'free' ? 'Pedalata libera: il trainer segue la pendenza.' : 'Si parte!', 'info');
+  showCoach(A.mode === 'test' ? (kind === 'ramp' ? 'Ramp test: pedala fino al limite, io alzo il carico ogni minuto.' : (A.touch ? 'Test 20 minuti: nel tratto di prova cambi i watt di 5 coi tasti -5 W / +5 W.' : 'Test 20 minuti: ↑/↓ cambiano i watt di 5.')) : A.mode === 'free' ? 'Pedalata libera: il trainer segue la pendenza.' : 'Si parte!', 'info');
 }
 function leaveRide() {
   if (A.mode === 'keys') stopKeys(true);
@@ -1103,10 +1164,23 @@ function startTutorial() {
     { sel: '#btnCam', before: () => menuOpen(true), title: 'Vista', text: 'Cambia tra vista da dietro e prima persona (tasto <b>V</b>). <b>F</b> schermo intero, <b>N</b> suoni.' },
     { title: 'Non perdi niente', text: 'La seduta si salva ogni 5": se il browser si chiude ti propone di riprendere o di scaricare il .FIT. A fine seduta scarichi il file da importare su Garmin Connect.' }
   ];
-  runTutorial(T, { onEnd: () => { menuOpen(false); document.body.dataset.screen = A.screen; S.tutorialDone = true; saveS(); } });
+  if (A.touch) {      // telefono e tablet (v33): niente tasti della tastiera da spiegare; sul telefono i numeri piccoli stanno nella striscia da scorrere
+    const tx = {
+      '#btnMenu': 'Un solo pulsante in alto a destra: dentro trovi home, vista, trainer, FC, piano, percorsi, simulatore, bici, suoni, OneDrive e questo tutorial. I due pallini dicono se trainer e FC sono collegati.',
+      '#btnKeys': 'Una modalità gioco coi tasti a schermo: ▲ pedala, ◀ ▶ sterza, SALTA salta le buche e i lavori in corso.',
+      '#btnGo': 'Il pulsante compare solo quando sei fermo (o prima di partire). Dopo AVVIA la seduta parte quando tieni 80 W per 3 secondi. Se cali sotto metà del carico per 5 secondi l\'ERG si stacca a 80 W e la seduta continua: per riprendere alza la cadenza sopra 85 rpm per 3 secondi (o tocca RIPRENDI ORA). Fermo per un minuto va in pausa (blip); riparti con 80 W per 3 secondi. Nel menu: SALTA STEP e ◀ STEP PRIMA.',
+      '#btnCam': 'Cambia tra vista da dietro e prima persona.'
+    };
+    if (document.body.classList.contains('compact')) Object.assign(tx, {
+      '.cluster': 'In basso: cadenza, <b>watt in grande colorati per zona</b> (col target), frequenza cardiaca e velocità.',
+      '.hudl': 'Nella striscia in basso, da scorrere col dito (i puntini dicono la pagina): % FTP, watt per chilo, <b>carico ERG</b>, pendenza, il grafico degli ultimi 2 minuti e i prossimi step.'
+    });
+    for (const s of T) if (tx[s.sel]) s.text = tx[s.sel];
+  }
+  runTutorial(IOS_NOBT ? T.filter(s => s.sel !== '#btnTrainer' && s.sel !== '#btnHr') : T, { onEnd: () => { menuOpen(false); document.body.dataset.screen = A.screen; S.tutorialDone = true; saveS(); } });
 }
 function openWizard() {
-  runWizard({ S, save: saveS, bikes: [{ id: MINE, name: MINE_NAME }, ...G.BIKES.map(b => ({ id: b.id, name: b.name }))], msReady: !!MS_CLIENT_ID,
+  runWizard({ S, save: saveS, iosNoBt: IOS_NOBT, bikes: [{ id: MINE, name: MINE_NAME }, ...G.BIKES.map(b => ({ id: b.id, name: b.name }))], msReady: !!MS_CLIENT_ID,
     actions: { loginMs: async () => { S.clientId = (document.getElementById('wzCid') ? document.getElementById('wzCid').value.trim() : S.clientId); saveS(); await msLogin(); },
       simulator: () => { if (!A.sim) toggleSim(); }, testSound: () => { Au.unlock(); Au.horn(0, 1); setTimeout(() => Au.chirp(0), 900); },
       setBike, setSound: on => { S.sound = on; Au.setOn(on); $('btnSound').textContent = on ? '🔊 SUONI: ON' : '🔇 SUONI: OFF'; }, startTutorial, applyNow: () => applySettings(), onClose: () => { applySettings(); } } });
@@ -1129,7 +1203,7 @@ const api = {
   A, S, saveS, toast, applySettings, startTutorial, openWizard, exitApp, ftp: refFtp, planFtp, ftpSource,
   realSource, ccPages: () => parsePages(S.ccPages), ccFields: () => FIELD_IDS.map(id => [id, FIELDS[id].name]),
   ccSet: pages => { S.ccPages = pages ? serializePages(pages) : DEFAULT_PAGES; saveS(); A.ccPage = 0; A.ccSig = ''; },
-  onScreen: n => { if (A.screen !== n) D.log('screen', { n, from: A.screen }); A.screen = n; document.body.dataset.screen = n; },
+  onScreen: n => { if (A.screen !== n) { D.log('screen', { n, from: A.screen }); if (n === 'ride') autoQWarm(AQ); } A.screen = n; document.body.dataset.screen = n; hudLayout(); },
   dbgStats: () => D.rec.stats(), dbgDownload, dbgMark, dbgPanel: dbgPanelToggle, dbgRuns: () => D.idbRuns(), dbgNote: t => { D.log('note', { text: String(t || '').slice(0, 500) }); toast('Nota aggiunta al log'); },
   dbgRun: async id => { const text = await D.idbRead(id); if (!text) { toast('Log vuoto o non trovato'); return; } download('open-trainer-debug-' + id + '.jsonl', text, 'application/x-ndjson'); },
   dbgClear: async () => { const n = await D.idbClear(); toast(n + ' log cancellati dal browser'); return n; },
@@ -1146,8 +1220,9 @@ const api = {
   defaultSessionIndex: () => (A.plan ? Math.max(0, pickSession(A.plan.sessions, localISODate())) : 0),
   chooseSession: id => { const i = A.plan ? A.plan.sessions.findIndex(s => s.id === id) : -1; if (i >= 0 && i !== A.sessIdx) selectSession(i, true); },
   loadPlanFile: async f => { loadPlanText(await f.text()); },
-  testInfo: kind => { const f = refFtp(), p = kind === 'ramp' ? rampPlan(f) : ftp20Plan(f); return { text: kind === 'ramp' ? `Parti a ${p.test.start} W e sali di ${p.test.step} W ogni minuto, fino a quando non riesci più a tenere i watt (o premi «Termina»). FTP = 75% del miglior minuto.` : 'Riscaldamento con tre spunti, poi 20 minuti al massimo che riesci a tenere. Con ↑/↓ cambi i watt di 5 alla volta. FTP = 95% della potenza media.' }; },
-  devices: () => ({ trainer: { connected: !!(A.trainer && A.trainer.connected), name: A.trainer && A.trainer.name }, hr: { connected: !!(A.hrDev && A.hrDev.connected), name: A.hrDev && A.hrDev.name }, sim: A.sim, ble: bleAvailable() }),
+  testInfo: kind => { const f = refFtp(), p = kind === 'ramp' ? rampPlan(f) : ftp20Plan(f); return { text: kind === 'ramp' ? `Parti a ${p.test.start} W e sali di ${p.test.step} W ogni minuto, fino a quando non riesci più a tenere i watt (o premi «Termina»). FTP = 75% del miglior minuto.` : 'Riscaldamento con tre spunti, poi 20 minuti al massimo che riesci a tenere. Con ' + (A.touch ? 'i tasti -5 W / +5 W' : '↑/↓') + ' cambi i watt di 5 alla volta. FTP = 95% della potenza media.' }; },
+  devices: () => ({ trainer: { connected: !!(A.trainer && A.trainer.connected), name: A.trainer && A.trainer.name }, hr: { connected: !!(A.hrDev && A.hrDev.connected), name: A.hrDev && A.hrDev.name }, sim: A.sim, ble: bleAvailable(), iosNoBt: IOS_NOBT }),
+  touch: () => !!A.touch,
   connectTrainer, connectHr, toggleSim, launch,
   myWorkouts: () => A.mine.map(w => { const r = parsePlan({ ftp: refFtp(), sessions: [w] }).sessions[0]; return { id: w.id, title: w.title, steps: r ? r.steps.length : 0, total: r ? r.total : 0 }; }),
   getWorkout: id => A.mine.find(w => w.id === id), saveWorkout, deleteWorkout, drawPreview,

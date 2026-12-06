@@ -27,6 +27,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);
 .tile.big .v{font-size:clamp(20px,3.2vw,38px);color:var(--acc)}
 .tile.pw .v{color:var(--acc)} .tile.hr .v{color:var(--bad)} .tile.cd .v{color:var(--cool)}
 .banner{position:absolute;left:50%;top:26%;transform:translateX(-50%);max-width:min(560px,60vw);text-align:center;font-family:var(--px);font-size:clamp(8px,1.2vw,11px);line-height:1.6;padding:8px 12px;border:3px solid var(--acc);background:rgba(20,16,44,.92);color:var(--acc)}
+.tload .lpct{display:none}
 .banner.red{border-color:var(--bad);color:var(--bad)} .banner.grn{border-color:var(--ok);color:var(--ok)} .banner[hidden]{display:none}
 .env{position:absolute;left:50%;top:56px;transform:translateX(-50%);font-family:var(--px);font-size:9px;color:var(--ink);text-shadow:2px 2px 0 #000;opacity:0;transition:opacity .6s;pointer-events:none;text-align:center}
 .env.show{opacity:1}
@@ -70,11 +71,6 @@ input[type=range]{width:100%;accent-color:#ffcc33}
 .done .g div{background:#0d0a22;padding:6px 8px;border:2px solid var(--line)} .done .g b{font-weight:400}
 .done .g span{display:block;font-family:var(--px);font-size:7px;color:var(--mute);margin-bottom:5px}
 button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid var(--cool);outline-offset:2px}
-@media(max-width:760px){
-  .stats{top:118px;width:92px} .tile .s{display:none} .tile{padding:4px}
-  .side{display:none} .stepbar{margin:0 0 0 0;width:calc(100vw - 24px);margin-bottom:62px}
-  .goz{left:50%;transform:translateX(-50%)} .meta{font-size:17px}
-}
 
 .meta .bk b{color:var(--cool)}
 .card{background:rgba(20,16,44,.72);border:3px solid var(--line);padding:6px 6px 4px}
@@ -85,6 +81,7 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 #nextList i{width:6px;height:16px;display:block}
 #nextList em{grid-column:2/4;font-style:normal;color:var(--mute);font-size:15px;margin-top:-4px}
 #nextList b{font-weight:400;color:var(--acc)}
+#nextList>div.mute{display:block;grid-column:1/-1;line-height:1.3}      /* riga di testo (gioco, ultimo step): non nella colonnina del colore */
 .stats{width:clamp(110px,14vw,170px)}
 #ribbon{position:absolute;left:50%;top:50px;transform:translateX(-50%);width:min(46vw,640px);height:auto;border:3px solid var(--line);background:rgba(20,16,44,.6)}
 #ribbon[hidden]{display:none}
@@ -95,7 +92,6 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 .keyhelp[hidden]{display:none} .keyhelp b{color:var(--acc);font-weight:400;margin:0 2px 0 8px}
 .banner{top:30%}
 @media(max-width:1000px){.stats .card{display:none}}
-@media(max-width:760px){#ribbon{width:calc(100vw - 24px);top:110px}.coach{top:170px;max-width:92vw}.keyhelp{display:none}}
 
 .side .seg{display:flex;gap:0;margin-bottom:4px}
 .side .sl{font-family:var(--px);font-size:7px;color:var(--mute);width:60%}
@@ -162,7 +158,6 @@ button:focus-visible,select:focus-visible,.btn:focus-within{outline:3px solid va
 .keyhelp{left:50%;bottom:60px;transform:translateX(-50%);font-size:16px;line-height:1.2;padding:4px 12px}      /* gioco con la tastiera: barra dei tasti nello spazio libero sotto i numeri (lì la striscia del piano col gioco non c'è); prima a sinistra finiva sotto il riquadro grande */
 #cc{display:none !important}
 @media(max-width:1000px){.hudl .nxcard,.hudl .pgcard{display:none} .cluster{grid-template-columns:1fr 1.4fr 1fr 1fr}}
-@media(max-width:760px){.hudl{width:44vw;top:8px} .hudl .tile .s{display:none} .wkp{width:calc(100vw - 24px);top:auto;bottom:228px} .side{display:none} .cluster{bottom:128px;grid-template-columns:1fr 1fr;max-height:none} .goz{top:34%} .coach{top:130px}}
 .wkt{white-space:nowrap;font-size:clamp(16px,2.3vw,30px)}
 /* cambio gomma nel gioco (v30): pannello sopra la strada ferma, comandi in fila, risultato */
 .flat{position:absolute;left:50%;top:clamp(110px,20vh,190px);transform:translateX(-50%);width:min(560px,92vw);background:rgb(20,16,44);border:4px solid var(--acc);padding:10px 12px;z-index:6;display:grid;gap:8px;box-shadow:0 6px 0 rgba(0,0,0,.35)}
@@ -199,3 +194,133 @@ body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button{background:#3a3d
 body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button.go{background:#1d6b39;border-color:#2ea84a;border-top-color:#6fce86} body.brick[data-screen=ride] :is(.menu,.done .box,.flat) button.stop{background:#7e1d1d;border-color:#d01e1e;border-top-color:#e86a6a}
 body.brick[data-screen=ride] .done .g div{border-color:#63676c;border-radius:3px;background:rgba(255,255,255,.04)}
 body.brick[data-screen=ride] .flat kbd{background:#f9cf26;color:#26282c;border-color:#f9cf26;border-top-color:#fde68a;border-bottom-color:#b8951a;border-radius:4px;box-shadow:0 4px 0 #7a6210}
+/* ==== telefono e tablet (v33, scelte di Elia del 6 dic 2026) ====
+   Schermo piccolo = largo al massimo 760 px (telefono in verticale) o alto al massimo 500 px (telefono in orizzontale): stesse soglie di COMPACT_MQ in js/touch.js.
+   Allenamento: grandi potenza (con l'obiettivo), cadenza, FC e il tempo dello step; il resto in una striscia che scorre di lato (% FTP, W/kg, ERG, pendenza,
+   velocità, grafico, prossimi step, altimetria e mappa). Gioco (data-mode=keys): velocità e km fra i grandi, tasti a schermo se si usa il dito (body.padon). */
+html,body{overscroll-behavior:none}                         /* niente «tira giù per ricaricare» a metà seduta */
+button,.btn{touch-action:manipulation}
+.topbar,.hudl,.wkp,.cluster,.rbn,.pad,.side,.adj,.lives{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ls,.hdots{display:none}
+.padp{display:none} body.padon .padp:not([hidden]){display:inline-flex;font-size:16px;min-width:46px;min-height:46px;justify-content:center;margin-right:8px}
+body.nobt #btnTrainer,body.nobt #btnHr,body.nobt #btnMenu .dots{display:none}
+/* tasti che compaiono solo quando servono (anche col mouse sul PC) */
+.restore{position:absolute;left:50%;top:48%;transform:translateX(-50%);z-index:4;font-size:12px;padding:14px 22px;min-height:50px}
+.restore[hidden],.adj[hidden],.pad[hidden]{display:none}
+.adj{position:absolute;right:max(12px,env(safe-area-inset-right));top:42%;transform:translateY(-50%);display:grid;gap:8px;z-index:4}
+.adj button{font-size:11px;min-width:80px;min-height:50px;justify-content:center}
+/* tasti a schermo del gioco: ◀ ▶ a sinistra, SALTA, FRENA e PEDALA a destra (pollici) */
+.pad{position:absolute;left:0;right:0;bottom:0;height:0;z-index:4}
+.pad .pl,.pad .pr{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));display:grid;gap:12px}
+.pad .pl{left:max(14px,env(safe-area-inset-left));grid-auto-flow:column}
+.pad .pr{right:max(14px,env(safe-area-inset-right));grid-template-areas:". jmp" "brk ped";align-items:end;justify-items:end}
+.pad button{touch-action:none;-webkit-user-select:none;user-select:none;width:84px;height:84px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:26px;line-height:1;color:var(--ink);background:rgba(20,16,44,.62);border:3px solid var(--line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.pad button i{font-style:normal;font-family:var(--px);font-size:8px;margin-top:6px}
+.pad .ped{grid-area:ped;width:104px;height:104px;border-color:var(--ok)} .pad .brk{grid-area:brk;border-color:var(--bad)}
+.pad .jmp{grid-area:jmp;width:104px;height:58px;font-family:var(--px);font-size:11px;border-color:var(--acc);color:var(--acc)}
+.pad button.on{background:rgba(255,204,51,.38);transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35)}
+body.padon .rbn,body.padon .keyhelp{display:none}
+body.padon:not(.compact) .cluster{bottom:max(14px,env(safe-area-inset-bottom));width:min(920px,calc(100vw - 440px))}      /* tablet in orizzontale: i numeri in basso fra i tasti a schermo, non sopra la bici */
+@media (max-aspect-ratio:1/1){      /* tablet dritto: FRENA, PEDALA e SALTA in una riga, i numeri subito sopra (sotto la bici) */
+  body.padon:not(.compact) .cluster{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 120px);width:min(920px,calc(100vw - 24px))}
+  body:not(.compact) .pad .pr{grid-template-areas:"brk ped jmp"} body:not(.compact) .pad .jmp{height:104px}
+}
+body.brick[data-screen=ride] .pad button{border-width:4px;border-radius:6px;background:rgba(16,18,24,.72)}
+
+/* ---- schermo piccolo, comune alle due posizioni ---- */
+@media (max-width:760px),(max-height:500px){
+  #btnMenu{padding:8px 10px;min-height:46px} #btnMenu .mt{display:none}
+  .lf,.a3{display:none} .ls{display:inline}
+  .tile .l{font-size:7px}
+  .hudl{position:absolute;display:flex;gap:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;padding-top:12px}
+  .hudl::-webkit-scrollbar{display:none}
+  .hudl>*{flex:0 0 100%;scroll-snap-align:start;min-width:0;height:100%}
+  .hudl .nxcard,.hudl .pgcard{display:block}
+  .hudl .pgcard canvas{height:calc(100% - 16px);width:100%}
+  #nextList{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px}
+  .hudl .side{position:static;width:auto;min-width:0;padding:4px 6px}
+  .hudl .side .sc canvas{max-height:none;height:calc(100% - 4px);aspect-ratio:auto}
+  .hudl .side .sc{height:calc(100% - 18px)} .hudl .side .osm{display:none}
+  .hl-grid{grid-template-columns:1fr 1fr 1fr 1.25fr 1fr;gap:4px;align-items:stretch}      /* pendenza più larga: «-3.2%» ha 5 caratteri */
+  .hl-grid .tile{padding:4px 2px} .hl-grid .tile .v{font-size:13px;margin-top:3px;white-space:nowrap} .hl-grid .tile .s{font-size:14px}
+  .hdots{display:flex;position:absolute;gap:8px;justify-content:center;pointer-events:none}
+  .hdots i{display:block;width:8px;height:8px;background:rgba(255,255,255,.35);border:1px solid #000} .hdots i.on{background:var(--acc)}
+  .cluster{max-height:none;padding:6px;gap:4px}
+  .cluster .tile{padding:4px 2px} .cluster .tile .l{font-size:8px}
+  .tload .lerg,.tload .s{display:none} .tload .lpct{display:inline} .tload .l{white-space:nowrap}      /* «CARICO ERG» non ci sta: «CARICO %» su una riga */
+  .restore,.goz{width:max-content;white-space:nowrap}      /* come il banner: partono da metà schermo e andrebbero a capo */
+  .banner,.coach{max-width:92vw;width:max-content}      /* partono da metà schermo: senza max-content resterebbero larghi metà schermo */
+  .keyhelp{display:none}
+  body[data-mode=keys] .hudl,body[data-mode=keys] .hdots,body[data-mode=keys] .rbn{display:none}
+  body[data-mode=keys] .wkp .row,body[data-mode=keys] .wkp .bar{display:none}
+  body[data-mode=keys] .cluster{grid-template-columns:1fr 1.2fr 1fr 1.2fr}
+  body[data-mode=keys] .cluster .tile .v{font-size:22px} body[data-mode=keys] .cluster .tile.pw .v{font-size:26px}
+  .pad button{width:72px;height:72px;font-size:22px} .pad .ped{width:88px;height:88px} .pad .jmp{width:88px;height:52px}
+}
+/* ---- telefono in verticale ---- */
+@media (max-width:760px) and (min-height:501px){
+  .topbar{padding:calc(max(8px,env(safe-area-inset-top)) + 8px) 8px 0}
+  .wkp{left:8px;top:calc(max(8px,env(safe-area-inset-top)) + 8px);transform:none;width:calc(100vw - 92px);padding:5px 8px;gap:2px;text-align:left}
+  .wkp .row{justify-content:flex-start;gap:0 10px;font-size:16px;line-height:1}
+  .wkp .wkt{font-size:24px} .wkname{font-size:9px}
+  body:not([data-mode=keys]) .wkp{container-type:inline-size} body:not([data-mode=keys]) .wkp .wkt{font-size:min(24px,calc(98cqi / var(--n,11)))}      /* il carattere a pixel è largo 1 em: il tempo («12:34 / 20:00», «850 m / 2000 m») sta sempre nel riquadro */
+  .lives{top:calc(max(8px,env(safe-area-inset-top)) + 54px);right:8px}
+  .rbn{left:8px;right:8px;bottom:max(6px,env(safe-area-inset-bottom));gap:2px}
+  .rbn .rt{font-size:16px;justify-content:flex-start;gap:0 10px} .rbn .rt>b,.rbn .rt>span:last-child{display:none}
+  #ribbon{height:34px} .bar.thin{height:6px;margin:0}
+  .hudl{left:8px;right:8px;width:auto;top:auto;height:86px;bottom:calc(max(6px,env(safe-area-inset-bottom)) + 70px)}
+  .hdots{left:0;right:0;bottom:calc(max(6px,env(safe-area-inset-bottom)) + 58px)}
+  .cluster{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 164px);width:calc(100vw - 16px);grid-template-columns:1fr 1.5fr 1fr}
+  .cluster .tile .v{font-size:26px} .cluster .tile.pw .v{font-size:40px} .cluster .tile .s{font-size:16px}
+  .coach{top:calc(var(--wkpB,116px) + 20px)} .banner{top:calc(var(--wkpB,124px) + 104px)}      /* dall'alto: riquadro del tempo (--wkpB da hudLayout), coach (3 righe al massimo), banner; 20 px per bordo e bottoncini */
+  .goz,.restore{top:auto;bottom:calc(max(6px,env(safe-area-inset-bottom)) + 286px);transform:translateX(-50%)}      /* AVVIA/RIPRENDI e RIPRENDI ORA appena sopra i numeri grandi: sugli schermi bassi non toccano il banner */
+  body:has(#adj:not([hidden])) .banner{left:8px;right:calc(100px + env(safe-area-inset-right));margin-inline:auto;transform:none;max-width:calc(100vw - 116px - env(safe-area-inset-right))}      /* test FTP e pedalata libera: il banner lascia posto ai tasti ±5 W a destra */
+  body[data-mode=keys] .cluster{bottom:max(10px,env(safe-area-inset-bottom))}
+  body.padon[data-mode=keys] .cluster{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 168px)}
+  body[data-mode=keys] .wkp{width:auto;right:auto}
+}
+/* ---- telefono in orizzontale ---- */
+@media (max-height:500px){
+  .topbar{padding:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) 0 0}
+  .wkp{top:max(6px,env(safe-area-inset-top));width:clamp(240px,40vw,380px);padding:4px 8px;gap:2px}
+  .wkp .wkt{font-size:20px} .wkp .row{font-size:15px;line-height:1} .wkname{font-size:8px}
+  body:not([data-mode=keys]) .wkp{container-type:inline-size} body:not([data-mode=keys]) .wkp .wkt{font-size:min(20px,calc(98cqi / var(--n,11)))}      /* tempo sempre dentro il riquadro (vedi verticale) */
+  .wkp .row:not(#stExtra) span:first-child{display:none}      /* la serie c'è già nella riga in basso */
+  .lives{top:58px;right:max(8px,env(safe-area-inset-right))}
+  .rbn{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));bottom:max(4px,env(safe-area-inset-bottom));gap:2px}
+  .rbn .rt{font-size:15px} #ribbon{height:26px} .bar.thin{height:6px;margin:0}
+  .hudl{left:max(8px,env(safe-area-inset-left));top:auto;width:min(420px,48vw);height:74px;bottom:calc(max(4px,env(safe-area-inset-bottom)) + 62px)}
+  .hl-grid .tile .s{display:none} .hl-grid .tile .v{font-size:14px;margin-top:4px}
+  .hl-grid .tile .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hdots{left:max(8px,env(safe-area-inset-left));width:min(420px,48vw);bottom:calc(max(4px,env(safe-area-inset-bottom)) + 52px)}
+  .cluster{left:auto;right:max(8px,env(safe-area-inset-right));transform:none;bottom:calc(max(4px,env(safe-area-inset-bottom)) + 62px);width:calc(100vw - min(420px,48vw) - 28px - env(safe-area-inset-left) - env(safe-area-inset-right));grid-template-columns:1fr 1.5fr 1fr}
+  .cluster .tile .v{font-size:22px;margin-top:2px} .cluster .tile.pw .v{font-size:30px} .cluster .tile:not(.pw) .s{display:none} .cluster .tile .s{font-size:15px}
+  .coach{top:max(14px,env(safe-area-inset-top));bottom:auto;left:max(8px,env(safe-area-inset-left));max-width:calc(var(--wkpL,50vw - 170px) - 16px);text-align:left;line-height:1.45;padding:6px 10px;transform:translateY(-8px)} .coach.show{transform:none}      /* coach in alto a sinistra, accanto al riquadro del tempo (largo 338 px): lì il cielo è libero e non tocca il banner */
+  .banner{top:calc(var(--wkpB,102px) + 14px);max-width:min(600px,calc(100vw - 240px))}      /* banner sotto il riquadro del tempo (che su schermi stretti va a capo ed è più alto), bottoncini compresi */
+  .restore,.goz{top:calc(var(--wkpB,102px) + 14px);bottom:auto;left:max(8px,env(safe-area-inset-left));transform:none}      /* AVVIA/RIPRENDI e RIPRENDI ORA a sinistra, sulla riga del banner: in altezza (360-390 px) non ci stanno uno sopra l'altro */
+  body:has(#btnRestore:not([hidden])) .banner,body:has(.goz:not([hidden])) .banner{left:calc(236px + env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));margin-inline:auto;transform:none;max-width:calc(100vw - 244px - env(safe-area-inset-left) - env(safe-area-inset-right))}      /* col pulsante a sinistra il banner sta nello spazio a destra */
+  .adj{top:calc(max(6px,env(safe-area-inset-top)) + 58px);transform:none}      /* ±5 W in alto a destra, sotto il menu: fra il menu e i numeri grandi c'è posto anche a 360 px */
+  body:has(#adj:not([hidden])):has(.goz:not([hidden])) .banner{right:calc(100px + env(safe-area-inset-right));max-width:calc(100vw - 344px - env(safe-area-inset-left) - env(safe-area-inset-right))}      /* banner fra RIPRENDI e i ±5 W */
+  .goz button{font-size:13px;padding:14px 22px}
+  .flat{top:max(6px,env(safe-area-inset-top));width:min(560px,calc(100vw - 320px));max-height:calc(100vh - 12px);overflow:auto}      /* cambio gomma: non copre pausa e menu in alto a destra */
+  body[data-mode=keys] .wkp{display:none}
+  body[data-mode=keys] .cluster{top:max(6px,env(safe-area-inset-top));bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:min(520px,calc(100vw - 240px))}
+  body[data-mode=keys] #tileSp .s{display:block}      /* nel gioco i km stanno coi numeri grandi */
+  body[data-mode=keys] .coach{top:132px;bottom:auto;left:50%;max-width:min(560px,calc(100vw - 240px));text-align:center;transform:translate(-50%,-8px)} body[data-mode=keys] .coach.show{transform:translate(-50%,0)}      /* nel gioco il centro è libero (niente riquadro del tempo né banner) */
+  body[data-mode=keys]:has(#flat:not([hidden])) .cluster{visibility:hidden}      /* cambio gomma: il riquadro sta sopra i numeri, che non devono trasparire */
+  body.padon[data-mode=keys] .banner{top:auto;bottom:max(12px,env(safe-area-inset-bottom));max-width:calc(100vw - 400px)}      /* fra i tasti a schermo: non copre i numeri né il ciclista */
+  .pad button{width:64px;height:64px;font-size:20px} .pad .ped{width:80px;height:80px} .pad .jmp{width:80px;height:46px}
+  .pad .pl,.pad .pr{gap:8px}
+}
+/* telefono piccolo in orizzontale (667-720 px, come iPhone SE): la striscia un po' più larga e numeri più piccoli, se no «0.00» esce dal riquadro */
+@media (max-height:500px) and (max-width:720px){
+  .hudl,.hdots{width:52vw}
+  .cluster{width:calc(48vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+  .hl-grid .tile .v{font-size:12px}
+}
+/* telefono dritto basso (≤ 700 px, es. 360×640 o con la barra del browser): sopra non c'è posto per coach, banner e pulsante insieme,
+   quindi AVVIA/RIPRENDI e RIPRENDI ORA stanno sulla striscia dei numeri secondari (in basso, sotto il pollice) */
+@media (max-width:760px) and (min-height:501px) and (max-height:700px){
+  .goz,.restore{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 88px)} .goz button{font-size:13px;padding:14px 22px}
+  .adj{top:auto;bottom:calc(max(6px,env(safe-area-inset-bottom)) + 286px);transform:none}      /* ±5 W appena sopra i numeri grandi, sotto coach e banner */
+}
